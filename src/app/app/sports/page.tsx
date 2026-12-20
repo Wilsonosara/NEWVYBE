@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { usePosts } from "../PostContext";
 import type { PostComment } from "../PostContext";
 import ContactAvatarIcon from "../ContactAvatarIcon";
+import MediaDisplay from "../MediaDisplay";
 import { createClient } from "../../../../utils/supabase/client";
 
 const clubs = [
@@ -769,7 +770,7 @@ export default function SportsPage() {
 
   const renderSportsComment = (postId: number, comment: PostComment, depth = 0): ReactNode => (
     <div key={`${postId}-${comment.id}`} className="flex gap-2" style={{ marginLeft: `${Math.min(depth * 20, 40)}px` }}>
-      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-green-100 text-xs font-bold text-green-800">{comment.author.slice(0, 1).toUpperCase()}</div>
+      <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-green-100 text-xs font-bold text-green-800">{comment.avatarUrl ? <img src={comment.avatarUrl} alt="" className="h-full w-full object-cover" /> : comment.author.slice(0, 1).toUpperCase()}</div>
       <div className="min-w-0 flex-1">
         <div className="rounded-2xl bg-gray-50 px-3 py-2">
           {comment.userId ? <Link href={`/app/profile?id=${encodeURIComponent(comment.userId)}`} className="text-sm font-bold text-gray-900 hover:underline">{comment.author}</Link> : <span className="text-sm font-bold text-gray-900">{comment.author}</span>}
@@ -1708,6 +1709,23 @@ export default function SportsPage() {
                       <p className="mt-5 whitespace-pre-wrap text-sm leading-7 text-gray-700">
                         {post.content}
                       </p>
+
+                      <MediaDisplay
+                        mediaId={post.mediaId}
+                        mediaType={post.mediaType}
+                        mediaName={post.mediaName}
+                        mediaItems={post.mediaItems}
+                        postId={post.id}
+                        viewsCount={post.views ?? 0}
+                        authorName={post.author}
+                        authorUsername={post.username}
+                        postContent={post.content}
+                        likesCount={post.likes}
+                        commentsCount={postComments[post.id]?.length ?? post.comments}
+                        onLike={() => void likePost(post.id)}
+                        onComments={() => { setCommentPostId(post.id); setCommentDraft(""); setCommentError(""); }}
+                        onShare={() => { void navigator.clipboard?.writeText(`${window.location.origin}/app?post=${post.id}`); }}
+                      />
 
                       <div className="mt-5 flex flex-wrap gap-2 border-t border-gray-100 pt-4">
                         <button
