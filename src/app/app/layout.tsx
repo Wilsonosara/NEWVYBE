@@ -547,18 +547,6 @@ function AppLayoutContent({ children }: { children: ReactNode }) {
           </nav>
         </div>
 
-          {/* COMPACT BRAND MARK */}
-          <div className="p-3">
-            <Link
-              href="/app"
-              onClick={() => window.dispatchEvent(new Event("project-one-home-navigation"))}
-              aria-label={t("tagline")}
-              title={`${t("yourWorld")} · ${t("yourPeople")} · ${t("yourStory")}`}
-              className="flex h-12 w-full items-center justify-center rounded-xl bg-black text-xl font-bold text-white transition hover:bg-gray-800"
-            >
-              P
-            </Link>
-          </div>
         </aside>
 
         {/* MAIN APPLICATION */}
