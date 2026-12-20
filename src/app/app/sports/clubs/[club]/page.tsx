@@ -5,9 +5,9 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { createClient } from "../../../../../../utils/supabase/client";
-import { usePosts } from "../../../PostContext";
+import { usePosts, type PostComment } from "../../../PostContext";
 import ContactAvatarIcon from "../../../ContactAvatarIcon";
 import ClubNews from "./ClubNews";
 const FOLLOWED_CLUBS_KEY = "project-one-followed-clubs";
@@ -550,7 +550,7 @@ export default function ClubPage() {
   const clubSlug = String(params.club ?? "");
   const clubKey = canonicalClubSlug(clubSlug);
 
-  const { posts, likePost } = usePosts();
+  const { posts, likePost, unlikePost, postComments, addComment, toggleCommentLike } = usePosts();
   const supabase = useMemo(() => createClient(), []);
 
   const club = clubs[clubKey];
@@ -571,6 +571,12 @@ export default function ClubPage() {
   const [fixturesUpdatedAt, setFixturesUpdatedAt] = useState<string | null>(
     null
   );
+  const [clubLikedIds, setClubLikedIds] = useState<number[]>([]);
+  const [clubLikers, setClubLikers] = useState<Record<number, { id: string; name: string }[]>>({});
+  const [commentsForPost, setCommentsForPost] = useState<number | null>(null);
+  const [clubCommentDraft, setClubCommentDraft] = useState("");
+  const [clubCommentError, setClubCommentError] = useState("");
+  const [clubReplyTarget, setClubReplyTarget] = useState<{ postId: number; comment: PostComment } | null>(null);
 
   const isFollowing = followedClubs.includes(clubKey);
 
@@ -840,6 +846,52 @@ export default function ClubPage() {
         post.clubSlug === clubKey
     );
   }, [posts, club, clubKey]);
+
+  useEffect(() => {
+    const postIds = clubPosts.map((post) => post.id);
+    if (!postIds.length) return;
+    let active = true;
+    const loadClubLikes = async () => {
+      const [{ data: { user } }, { data: rows, error }] = await Promise.all([
+        supabase.auth.getUser(),
+        supabase.from("post_likes").select("post_id,user_id").in("post_id", postIds),
+      ]);
+      if (!active || error) return;
+      const likes = rows ?? [];
+      setClubLikedIds(user ? likes.filter((row) => row.user_id === user.id).map((row) => Number(row.post_id)) : []);
+      const userIds = [...new Set(likes.map((row) => row.user_id).filter((id): id is string => Boolean(id)))];
+      if (!userIds.length) { setClubLikers({}); return; }
+      const { data: profiles } = await supabase.from("profiles").select("id,display_name,username").in("id", userIds);
+      if (!active) return;
+      const byId = new Map((profiles ?? []).map((profile) => [profile.id, profile]));
+      const next: Record<number, { id: string; name: string }[]> = {};
+      for (const row of likes) {
+        const profile = byId.get(row.user_id);
+        (next[Number(row.post_id)] ??= []).push({ id: row.user_id, name: profile?.display_name?.trim() || profile?.username?.trim() || "VYBE member" });
+      }
+      setClubLikers(next);
+    };
+    void loadClubLikes();
+    return () => { active = false; };
+  }, [clubPosts, supabase]);
+
+  const renderClubComment = (postId: number, comment: PostComment, depth = 0): ReactNode => (
+    <div key={`${postId}-${comment.id}`} className="flex gap-2" style={{ marginLeft: `${Math.min(depth * 20, 40)}px` }}>
+      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gray-100 text-xs font-bold text-gray-700">{comment.author.slice(0, 1).toUpperCase()}</div>
+      <div className="min-w-0 flex-1">
+        <div className="rounded-2xl bg-gray-50 px-3 py-2">
+          {comment.userId ? <Link href={`/app/profile?id=${encodeURIComponent(comment.userId)}`} className="text-sm font-bold text-gray-900 hover:underline">{comment.author}</Link> : <span className="text-sm font-bold text-gray-900">{comment.author}</span>}
+          {comment.username && <span className="ml-2 text-xs text-gray-500">{comment.username}</span>}
+          <p className="mt-1 whitespace-pre-wrap break-words text-sm text-gray-700">{comment.content}</p>
+        </div>
+        <div className="flex items-center gap-4 px-2 py-1 text-xs font-semibold text-gray-500">
+          <button type="button" onClick={() => void toggleCommentLike(postId, comment.id)} className={comment.likedByMe ? "text-rose-600" : "hover:text-gray-900"} aria-label={comment.likedByMe ? "Unlike comment" : "Like comment"}>{comment.likedByMe ? "♥" : "♡"} {comment.likes || "Like"}</button>
+          <button type="button" onClick={() => { setClubReplyTarget({ postId, comment }); setCommentsForPost(postId); setClubCommentError(""); }} className="hover:text-gray-900">Reply</button>
+        </div>
+        {(postComments[postId] ?? []).filter((reply) => reply.parentCommentId === comment.id).map((reply) => renderClubComment(postId, reply, depth + 1))}
+      </div>
+    </div>
+  );
 
   const toggleFollowClub = useCallback(async () => {
     if (!club || followSaving || followLoading) return;
@@ -1361,27 +1413,30 @@ export default function ClubPage() {
                         <div className="mt-5 flex flex-wrap gap-2 border-t border-gray-100 pt-4">
                           <button
                             type="button"
-                            onClick={() => {
-                              void likePost(post.id).catch((error) => {
-                                console.error("Could not like club post:", error);
-                                window.alert(
-                                  error instanceof Error
-                                    ? error.message
-                                    : "Could not like this post."
-                                );
-                              });
+                            aria-pressed={clubLikedIds.includes(post.id)}
+                            onClick={async () => {
+                              const wasLiked = clubLikedIds.includes(post.id);
+                              setClubLikedIds((ids) => wasLiked ? ids.filter((id) => id !== post.id) : [...ids, post.id]);
+                              try {
+                                if (wasLiked) await unlikePost(post.id);
+                                else await likePost(post.id);
+                              } catch (error) {
+                                setClubLikedIds((ids) => wasLiked ? [...ids, post.id] : ids.filter((id) => id !== post.id));
+                                window.alert(error instanceof Error ? error.message : "Could not update this like.");
+                              }
                             }}
-                            className="rounded-xl px-4 py-2 text-sm font-semibold text-gray-600 transition hover:bg-[#f3f3f1] hover:text-gray-900"
+                            className={`rounded-xl px-4 py-2 text-sm font-semibold transition hover:bg-[#f3f3f1] hover:text-gray-900 ${clubLikedIds.includes(post.id) ? "text-rose-600" : "text-gray-600"}`}
                           >
-                            ♡ {post.likes} Likes
+                            {clubLikedIds.includes(post.id) ? "♥" : "♡"} {post.likes} Likes
                           </button>
 
-                          <Link
-                            href={`/app?post=${post.id}`}
+                          <button
+                            type="button"
+                            onClick={() => { setCommentsForPost((current) => current === post.id ? null : post.id); setClubCommentDraft(""); setClubCommentError(""); setClubReplyTarget(null); }}
                             className="rounded-xl px-4 py-2 text-sm font-semibold text-gray-600 transition hover:bg-[#f3f3f1]"
                           >
-                            💬 {post.comments} Comments
-                          </Link>
+                            💬 {postComments[post.id]?.length ?? post.comments} Comments
+                          </button>
 
                           <button
                             type="button"
@@ -1410,6 +1465,25 @@ export default function ClubPage() {
                             ↗ Share
                           </button>
                         </div>
+                        {clubLikers[post.id]?.length ? <p className="mt-1 px-4 text-xs text-gray-600"><span className="font-semibold text-gray-800">Liked by </span>{clubLikers[post.id].slice(0, 3).map((liker, index) => <span key={liker.id}>{index > 0 ? ", " : ""}<Link href={`/app/profile?id=${encodeURIComponent(liker.id)}`} className="font-medium hover:underline">{liker.name}</Link></span>)}{clubLikers[post.id].length > 3 ? ` and ${clubLikers[post.id].length - 3} others` : ""}</p> : null}
+                        {commentsForPost === post.id && <div className="mt-3 border-t border-gray-100 pt-4">
+                          <div className="space-y-3">
+                            {(postComments[post.id] ?? []).filter((comment) => !comment.parentCommentId).map((comment) => renderClubComment(post.id, comment))}
+                            {(postComments[post.id] ?? []).length === 0 && <p className="text-sm text-gray-400">No comments yet.</p>}
+                          </div>
+                          <form className="mt-3 flex flex-col gap-2 sm:flex-row" onSubmit={async (event) => {
+                            event.preventDefault();
+                            if (!clubCommentDraft.trim()) return;
+                            setClubCommentError("");
+                            try { await addComment(post.id, clubCommentDraft.trim(), undefined, clubReplyTarget?.postId === post.id ? clubReplyTarget.comment.id : null); setClubCommentDraft(""); setClubReplyTarget(null); }
+                            catch (error) { setClubCommentError(error instanceof Error ? error.message : "Could not post comment."); }
+                          }}>
+                            {clubReplyTarget?.postId === post.id && <div className="flex items-center gap-2 text-xs text-gray-500">Replying to {clubReplyTarget.comment.author}<button type="button" onClick={() => setClubReplyTarget(null)} className="font-bold" aria-label="Cancel reply">×</button></div>}
+                            <input value={clubCommentDraft} onChange={(event) => setClubCommentDraft(event.target.value)} placeholder={clubReplyTarget?.postId === post.id ? `Reply to ${clubReplyTarget.comment.author}...` : "Write a comment..."} aria-label="Write a comment" className="min-w-0 flex-1 rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-gray-500" />
+                            <button type="submit" disabled={!clubCommentDraft.trim()} className="rounded-xl bg-gray-900 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Comment</button>
+                          </form>
+                          {clubCommentError && <p className="mt-2 text-xs text-red-600" role="alert">{clubCommentError}</p>}
+                        </div>}
                       </article>
                     ))
                   ) : (
