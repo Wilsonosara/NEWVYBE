@@ -3,9 +3,11 @@
 /* eslint-disable @next/next/no-img-element */
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { usePosts } from "../PostContext";
+import type { PostComment } from "../PostContext";
 import ContactAvatarIcon from "../ContactAvatarIcon";
+import { createClient } from "../../../../utils/supabase/client";
 
 const clubs = [
   // Premier League
@@ -438,12 +440,20 @@ function getClubSlug(name: string) {
 }
 
 export default function SportsPage() {
-  const { posts, addPost, likePost } = usePosts();
+  const { posts, addPost, likePost, unlikePost, postComments, addComment, toggleCommentLike } = usePosts();
 
   const [postText, setPostText] = useState("");
   const [selectedTrendingTag, setSelectedTrendingTag] = useState<string | null>(null);
   const [selectedClub, setSelectedClub] = useState("All Clubs");
   const [activeTab, setActiveTab] = useState("For You");
+  const [commentPostId, setCommentPostId] = useState<number | null>(null);
+  const [commentDraft, setCommentDraft] = useState("");
+  const [commentError, setCommentError] = useState("");
+  const [likedPostIds, setLikedPostIds] = useState<number[]>([]);
+  const [postLikers, setPostLikers] = useState<Record<number, { id: string; name: string }[]>>({});
+  const [replyTarget, setReplyTarget] = useState<{ postId: number; comment: PostComment } | null>(null);
+  const [shareMessage, setShareMessage] = useState("");
+  const handledSportsPostRef = useRef<string | null>(null);
 
   const [activeFootballSection, setActiveFootballSection] =
     useState<FootballSection>("fixtures");
@@ -653,7 +663,50 @@ export default function SportsPage() {
     });
   }, [competitionMatches, activeMatchFilter]);
 
-  const sportsPosts = posts.filter((post) => post.world === "Sports");
+  const sportsPosts = useMemo(() => posts.filter((post) => post.world === "Sports"), [posts]);
+
+  useEffect(() => {
+    const postIds = sportsPosts.map((post) => post.id);
+    if (!postIds.length) return;
+    let active = true;
+    const loadLikes = async () => {
+      const supabase = createClient();
+      const [{ data: { user } }, { data: likes, error }] = await Promise.all([
+        supabase.auth.getUser(),
+        supabase.from("post_likes").select("post_id,user_id").in("post_id", postIds),
+      ]);
+      if (!active || error) return;
+      const rows = likes ?? [];
+      setLikedPostIds(user ? rows.filter((row) => row.user_id === user.id).map((row) => Number(row.post_id)) : []);
+      const userIds = [...new Set(rows.map((row) => row.user_id).filter((id): id is string => Boolean(id)))];
+      if (!userIds.length) { setPostLikers({}); return; }
+      const { data: profiles } = await supabase.from("profiles").select("id,display_name,username").in("id", userIds);
+      if (!active) return;
+      const profileMap = new Map((profiles ?? []).map((profile) => [profile.id, profile]));
+      const next: Record<number, { id: string; name: string }[]> = {};
+      for (const row of rows) {
+        const profile = profileMap.get(row.user_id);
+        const name = profile?.display_name?.trim() || profile?.username?.trim() || "VYBE member";
+        (next[Number(row.post_id)] ??= []).push({ id: row.user_id, name });
+      }
+      setPostLikers(next);
+    };
+    void loadLikes();
+    return () => { active = false; };
+  }, [sportsPosts]);
+
+  useEffect(() => {
+    const postId = new URLSearchParams(window.location.search).get("post");
+    if (!postId || handledSportsPostRef.current === postId || !posts.some((post) => post.id === Number(postId))) return;
+    setActiveFootballSection("banters");
+    const timer = window.setTimeout(() => {
+      const card = document.getElementById(`sports-post-${postId}`);
+      if (!card) return;
+      handledSportsPostRef.current = postId;
+      card.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [posts]);
 
   const filteredPosts = sportsPosts.filter((post) => {
     const matchesClub =
@@ -714,65 +767,27 @@ export default function SportsPage() {
     }, 100);
   }
 
+  const renderSportsComment = (postId: number, comment: PostComment, depth = 0): ReactNode => (
+    <div key={`${postId}-${comment.id}`} className="flex gap-2" style={{ marginLeft: `${Math.min(depth * 20, 40)}px` }}>
+      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-green-100 text-xs font-bold text-green-800">{comment.author.slice(0, 1).toUpperCase()}</div>
+      <div className="min-w-0 flex-1">
+        <div className="rounded-2xl bg-gray-50 px-3 py-2">
+          {comment.userId ? <Link href={`/app/profile?id=${encodeURIComponent(comment.userId)}`} className="text-sm font-bold text-gray-900 hover:underline">{comment.author}</Link> : <span className="text-sm font-bold text-gray-900">{comment.author}</span>}
+          {comment.username && <span className="ml-2 text-xs text-gray-500">{comment.username}</span>}
+          <p className="mt-1 whitespace-pre-wrap break-words text-sm text-gray-700">{comment.content}</p>
+        </div>
+        <div className="flex items-center gap-4 px-2 py-1 text-xs font-semibold text-gray-500">
+          <button type="button" onClick={() => void toggleCommentLike(postId, comment.id)} className={comment.likedByMe ? "text-rose-600" : "hover:text-gray-900"} aria-label={comment.likedByMe ? "Unlike comment" : "Like comment"}>{comment.likedByMe ? "♥" : "♡"} {comment.likes || "Like"}</button>
+          <button type="button" onClick={() => { setReplyTarget({ postId, comment }); setCommentPostId(postId); setCommentError(""); }} className="hover:text-gray-900">Reply</button>
+        </div>
+        {(postComments[postId] ?? []).filter((reply) => reply.parentCommentId === comment.id).map((reply) => renderSportsComment(postId, reply, depth + 1))}
+      </div>
+    </div>
+  );
+
   return (
     <main className="min-h-screen bg-[#f4f8f5] text-gray-900">
       <div className="mx-auto max-w-[1500px] px-4 py-6 md:px-8 lg:px-10">
-        {/* HERO */}
-        <section className="relative overflow-hidden rounded-[32px] bg-gradient-to-br from-green-950 via-green-800 to-emerald-600 p-7 text-white shadow-lg md:p-12">
-          <div className="absolute -right-10 -top-16 h-64 w-64 rounded-full bg-white/10 blur-3xl" />
-          <div className="absolute -bottom-20 right-1/3 h-48 w-48 rounded-full bg-lime-300/10 blur-3xl" />
-
-          <div className="relative z-10 max-w-3xl">
-            <span className="inline-flex rounded-full border border-white/20 bg-white/10 px-4 py-2 text-xs font-bold uppercase tracking-[0.2em]">
-              ⚽ Welcome to the Sports World
-            </span>
-
-            <h1 className="mt-6 text-4xl font-black leading-tight tracking-tight md:text-6xl">
-              Football.
-              <br />
-              Fans. Banter.
-            </h1>
-
-            <p className="mt-5 max-w-xl text-sm leading-7 text-green-50 md:text-base">
-              Your club. Your people. Your opinions. Join conversations,
-              follow your favourite teams, share match reactions and connect
-              with football fans across VYBE.
-            </p>
-
-            <div className="mt-8 flex flex-wrap gap-3">
-              <a
-                href="#clubs"
-                className="rounded-xl bg-white px-6 py-3 text-sm font-black text-green-900 transition hover:bg-green-50"
-              >
-                Explore Clubs →
-              </a>
-
-              <a
-                href="#fan-zone"
-                onClick={() => setActiveFootballSection("banters")}
-                className="rounded-xl border border-white/30 bg-white/10 px-6 py-3 text-sm font-bold text-white transition hover:bg-white/20"
-              >
-                Join the Conversation
-              </a>
-            </div>
-
-            <div className="mt-9 flex flex-wrap gap-6 border-t border-white/15 pt-6">
-              <div>
-                <p className="text-2xl font-black">{clubs.length}+</p>
-                <p className="text-xs text-green-100">Featured Clubs</p>
-              </div>
-              <div>
-                <p className="text-2xl font-black">24/7</p>
-                <p className="text-xs text-green-100">Fan Conversations</p>
-              </div>
-              <div>
-                <p className="text-2xl font-black">One</p>
-                <p className="text-xs text-green-100">Football Community</p>
-              </div>
-            </div>
-          </div>
-        </section>
-
         {/* FOOTBALL SECTION BUTTONS */}
         <section
           aria-label="Football sections"
@@ -1586,6 +1601,14 @@ export default function SportsPage() {
               <p className="mt-2 text-sm text-gray-500">
                 Share a match reaction, football opinion or club debate.
               </p>
+              <div className="mt-4 flex flex-wrap gap-3">
+                <a href="#banter-composer" className="rounded-xl bg-green-700 px-5 py-3 text-sm font-bold text-white transition hover:bg-green-800">
+                  Join the Conversation
+                </a>
+                <a href="#clubs" className="rounded-xl border border-green-200 px-5 py-3 text-sm font-bold text-green-800 transition hover:bg-green-50">
+                  Explore Clubs →
+                </a>
+              </div>
 
               <div className="mt-5 flex flex-wrap items-center gap-3">
                 <label htmlFor="club-select" className="text-sm font-bold">
@@ -1605,6 +1628,7 @@ export default function SportsPage() {
               </div>
 
               <textarea
+                id="banter-composer"
                 value={postText}
                 onChange={(event) => setPostText(event.target.value)}
                 placeholder="What's on your mind, football fan?"
@@ -1663,6 +1687,7 @@ export default function SportsPage() {
                   ).map((post) => (
                     <article
                       key={post.id}
+                      id={`sports-post-${post.id}`}
                       className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-gray-100 md:p-6"
                     >
                       <div className="flex items-center gap-3">
@@ -1686,27 +1711,65 @@ export default function SportsPage() {
 
                       <div className="mt-5 flex flex-wrap gap-2 border-t border-gray-100 pt-4">
                         <button
-                          onClick={() => likePost(post.id)}
-                          className="rounded-xl px-4 py-2 text-sm font-semibold text-gray-500 transition hover:bg-green-50 hover:text-green-700"
+                          type="button"
+                          aria-pressed={likedPostIds.includes(post.id)}
+                          onClick={async () => {
+                            const wasLiked = likedPostIds.includes(post.id);
+                            setLikedPostIds((ids) => wasLiked ? ids.filter((id) => id !== post.id) : [...ids, post.id]);
+                            try {
+                              if (wasLiked) await unlikePost(post.id);
+                              else await likePost(post.id);
+                            } catch {
+                              setLikedPostIds((ids) => wasLiked ? [...ids, post.id] : ids.filter((id) => id !== post.id));
+                            }
+                          }}
+                          className={`rounded-xl px-4 py-2 text-sm font-semibold transition hover:bg-green-50 hover:text-green-700 ${likedPostIds.includes(post.id) ? "text-green-700" : "text-gray-500"}`}
                         >
                           💚 {post.likes} Likes
                         </button>
-                        <span className="rounded-xl px-4 py-2 text-sm text-gray-400">
-                          💬 {post.comments} Comments
-                        </span>
                         <button
-                          onClick={() => {
-                            if (navigator.clipboard) {
-                              void navigator.clipboard.writeText(
-                                post.content
-                              );
+                          type="button"
+                          onClick={() => { setCommentPostId((id) => id === post.id ? null : post.id); setCommentDraft(""); setCommentError(""); }}
+                          className="rounded-xl px-4 py-2 text-sm text-gray-500 transition hover:bg-green-50 hover:text-green-700"
+                        >
+                          💬 {postComments[post.id]?.length ?? post.comments} Comments
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const url = `${window.location.origin}/app?post=${post.id}`;
+                            try {
+                              if (navigator.share) await navigator.share({ title: `Football conversation by ${post.author}`, url });
+                              else { await navigator.clipboard.writeText(url); setShareMessage("Post link copied."); window.setTimeout(() => setShareMessage(""), 2500); }
+                            } catch (error) {
+                              if (!(error instanceof DOMException && error.name === "AbortError")) setShareMessage("Could not share this post.");
                             }
                           }}
                           className="rounded-xl px-4 py-2 text-sm font-semibold text-gray-500 transition hover:bg-gray-50"
                         >
-                          ↗ Share text
+                          ↗ Share
                         </button>
                       </div>
+                      {postLikers[post.id]?.length ? <p className="mt-1 px-4 text-xs text-gray-600"><span className="font-semibold text-gray-800">Liked by </span>{postLikers[post.id].slice(0, 3).map((liker, index) => <span key={liker.id}>{index > 0 ? ", " : ""}<Link href={`/app/profile?id=${encodeURIComponent(liker.id)}`} className="font-medium hover:underline">{liker.name}</Link></span>)}{postLikers[post.id].length > 3 ? ` and ${postLikers[post.id].length - 3} others` : ""}</p> : null}
+                      {shareMessage && <p className="mt-2 text-xs text-gray-500" role="status">{shareMessage}</p>}
+                      {commentPostId === post.id && <div className="mt-3 border-t border-gray-100 pt-4">
+                        <div className="space-y-3">
+                          {(postComments[post.id] ?? []).filter((comment) => !comment.parentCommentId).map((comment) => renderSportsComment(post.id, comment))}
+                          {(postComments[post.id] ?? []).length === 0 && <p className="text-sm text-gray-400">No comments yet.</p>}
+                        </div>
+                        <form className="mt-3 flex flex-col gap-2 sm:flex-row" onSubmit={async (event) => {
+                          event.preventDefault();
+                          if (!commentDraft.trim()) return;
+                          setCommentError("");
+                          try { await addComment(post.id, commentDraft.trim(), undefined, replyTarget?.postId === post.id ? replyTarget.comment.id : null); setCommentDraft(""); setReplyTarget(null); }
+                          catch (error) { setCommentError(error instanceof Error ? error.message : "Could not post comment. Please try again."); }
+                        }}>
+                          {replyTarget?.postId === post.id && <div className="flex items-center gap-2 text-xs text-gray-500">Replying to {replyTarget.comment.author}<button type="button" onClick={() => setReplyTarget(null)} className="font-bold" aria-label="Cancel reply">×</button></div>}
+                          <input value={commentDraft} onChange={(event) => setCommentDraft(event.target.value)} placeholder={replyTarget?.postId === post.id ? `Reply to ${replyTarget.comment.author}...` : "Write a comment..."} aria-label="Write a comment" className="min-w-0 flex-1 rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-green-600" />
+                          <button type="submit" disabled={!commentDraft.trim()} className="rounded-xl bg-green-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Comment</button>
+                        </form>
+                        {commentError && <p className="mt-2 text-xs text-red-600" role="alert">{commentError}</p>}
+                      </div>}
                     </article>
                   ))
                 ) : (

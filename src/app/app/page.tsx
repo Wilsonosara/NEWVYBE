@@ -2542,6 +2542,15 @@ export default function AppHome() {
                   </button>
                 </div>
 
+                {post.world === "Sports" && (
+                  <Link
+                    href={`/app/sports?post=${post.id}`}
+                    className="mt-3 inline-flex rounded-full bg-green-50 px-3 py-1.5 text-xs font-semibold text-green-800 hover:bg-green-100"
+                  >
+                    ⚽ Open in Football Community
+                  </Link>
+                )}
+
                 {sharedPost === post.id && (
                   <p className="mt-2 text-xs font-medium text-gray-500">
                     {tr("shareCopied")}
