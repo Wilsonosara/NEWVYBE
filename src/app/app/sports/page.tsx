@@ -456,7 +456,6 @@ export default function SportsPage() {
   const [postLikers, setPostLikers] = useState<Record<number, { id: string; name: string }[]>>({});
   const [sportsAuthorAvatars, setSportsAuthorAvatars] = useState<Record<string, string | null>>({});
   const [replyTarget, setReplyTarget] = useState<{ postId: number; comment: PostComment } | null>(null);
-  const [shareMessage, setShareMessage] = useState("");
   const handledSportsPostRef = useRef<string | null>(null);
 
   const [activeFootballSection, setActiveFootballSection] =
@@ -1763,7 +1762,7 @@ export default function SportsPage() {
                         commentsCount={postComments[post.id]?.length ?? post.comments}
                         onLike={() => void likePost(post.id)}
                         onComments={() => { setCommentPostId(post.id); setCommentDraft(""); setCommentError(""); }}
-                        onShare={() => { void navigator.clipboard?.writeText(`${window.location.origin}/app?post=${post.id}`); }}
+                        onShare={() => { window.location.assign(`/app?post=${post.id}&share=1`); }}
                       />
 
                       <div className="mt-5 flex flex-wrap gap-2 border-t border-gray-100 pt-4">
@@ -1791,24 +1790,14 @@ export default function SportsPage() {
                         >
                           💬 {postComments[post.id]?.length ?? post.comments} Comments
                         </button>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            const url = `${window.location.origin}/app?post=${post.id}`;
-                            try {
-                              if (navigator.share) await navigator.share({ title: `Football conversation by ${post.author}`, url });
-                              else { await navigator.clipboard.writeText(url); setShareMessage("Post link copied."); window.setTimeout(() => setShareMessage(""), 2500); }
-                            } catch (error) {
-                              if (!(error instanceof DOMException && error.name === "AbortError")) setShareMessage("Could not share this post.");
-                            }
-                          }}
+                        <Link
+                          href={`/app?post=${post.id}&share=1`}
                           className="rounded-xl px-4 py-2 text-sm font-semibold text-gray-500 transition hover:bg-gray-50"
                         >
                           ↗ Share
-                        </button>
+                        </Link>
                       </div>
                       {postLikers[post.id]?.length ? <p className="mt-1 px-4 text-xs text-gray-600"><span className="font-semibold text-gray-800">Liked by </span>{postLikers[post.id].slice(0, 3).map((liker, index) => <span key={liker.id}>{index > 0 ? ", " : ""}<Link href={`/app/profile?id=${encodeURIComponent(liker.id)}`} className="font-medium hover:underline">{liker.name}</Link></span>)}{postLikers[post.id].length > 3 ? ` and ${postLikers[post.id].length - 3} others` : ""}</p> : null}
-                      {shareMessage && <p className="mt-2 text-xs text-gray-500" role="status">{shareMessage}</p>}
                       {commentPostId === post.id && <div className="mt-3 border-t border-gray-100 pt-4">
                         <div className="space-y-3">
                           {(postComments[post.id] ?? []).filter((comment) => !comment.parentCommentId).map((comment) => renderSportsComment(post.id, comment))}

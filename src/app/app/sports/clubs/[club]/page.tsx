@@ -1431,7 +1431,7 @@ export default function ClubPage() {
                           commentsCount={postComments[post.id]?.length ?? post.comments}
                           onLike={() => void likePost(post.id)}
                           onComments={() => { setCommentsForPost(post.id); setClubCommentDraft(""); setClubCommentError(""); }}
-                          onShare={() => { void navigator.clipboard?.writeText(`${window.location.origin}/app?post=${post.id}`); }}
+                          onShare={() => { window.location.assign(`/app?post=${post.id}&share=1`); }}
                         />
 
                         <div className="mt-5 flex flex-wrap gap-2 border-t border-gray-100 pt-4">
@@ -1462,32 +1462,12 @@ export default function ClubPage() {
                             💬 {postComments[post.id]?.length ?? post.comments} Comments
                           </button>
 
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const shareUrl = `${window.location.origin}/app?post=${post.id}`;
-
-                              if (navigator.share) {
-                                void navigator
-                                  .share({
-                                    title: `${club.name} conversation`,
-                                    text: post.content,
-                                    url: shareUrl,
-                                  })
-                                  .catch(() => {});
-                              } else if (navigator.clipboard) {
-                                void navigator.clipboard
-                                  .writeText(shareUrl)
-                                  .then(() => window.alert("Post link copied."))
-                                  .catch(() => window.alert(shareUrl));
-                              } else {
-                                window.alert(shareUrl);
-                              }
-                            }}
+                          <Link
+                            href={`/app?post=${post.id}&share=1`}
                             className="rounded-xl px-4 py-2 text-sm font-semibold text-gray-600 transition hover:bg-[#f3f3f1]"
                           >
                             ↗ Share
-                          </button>
+                          </Link>
                         </div>
                         {clubLikers[post.id]?.length ? <p className="mt-1 px-4 text-xs text-gray-600"><span className="font-semibold text-gray-800">Liked by </span>{clubLikers[post.id].slice(0, 3).map((liker, index) => <span key={liker.id}>{index > 0 ? ", " : ""}<Link href={`/app/profile?id=${encodeURIComponent(liker.id)}`} className="font-medium hover:underline">{liker.name}</Link></span>)}{clubLikers[post.id].length > 3 ? ` and ${clubLikers[post.id].length - 3} others` : ""}</p> : null}
                         {commentsForPost === post.id && <div className="mt-3 border-t border-gray-100 pt-4">

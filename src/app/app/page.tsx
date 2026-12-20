@@ -728,6 +728,7 @@ export default function AppHome() {
   const [highlightedPost, setHighlightedPost] = useState<number | null>(null);
   const handledPostScrollRef = useRef<string | null>(null);
   const handledPostOpenRef = useRef<string | null>(null);
+  const handledPostShareRef = useRef<string | null>(null);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [followedAuthors, setFollowedAuthors] = useState<string[]>([]);
   const [pendingFollowAuthors, setPendingFollowAuthors] = useState<string[]>([]);
@@ -1766,6 +1767,27 @@ export default function AppHome() {
       setShareLoading(false);
     }
   };
+
+  const handleShareRef = useRef(handleShare);
+  handleShareRef.current = handleShare;
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const postParam = params.get("post");
+    if (!postParam || params.get("share") !== "1" || handledPostShareRef.current === postParam) return;
+    const postId = Number(postParam);
+    if (!Number.isSafeInteger(postId) || postId <= 0) return;
+    let cancelled = false;
+    void ensurePostLoaded(postId).then(() => {
+      if (cancelled || handledPostShareRef.current === postParam) return;
+      handledPostShareRef.current = postParam;
+      void handleShareRef.current(postId);
+      params.delete("share");
+      const query = params.toString();
+      window.history.replaceState(window.history.state, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
+    }).catch((error) => console.error("Could not open the share dialog for this post:", error));
+    return () => { cancelled = true; };
+  }, [ensurePostLoaded]);
 
   const getShareUrl = (postId: number) =>
     `${window.location.origin}/app?post=${encodeURIComponent(String(postId))}`;
