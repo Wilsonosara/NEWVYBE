@@ -398,25 +398,6 @@ function CreateIcon() {
   );
 }
 
-function ConnectIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      className="h-7 w-7"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <circle cx="9" cy="8" r="3.5" />
-      <path d="M2.5 20a6.5 6.5 0 0 1 13 0" />
-      <path d="M16 5.5a3.5 3.5 0 0 1 0 6.8" />
-      <path d="M18 14a5.5 5.5 0 0 1 3.5 5.1" />
-    </svg>
-  );
-}
-
 function AppLayoutContent({ children }: { children: ReactNode }) {
   const { t } = useLanguage();
   const [hideMobileNavForTyping, setHideMobileNavForTyping] = useState(false);
@@ -490,15 +471,6 @@ function AppLayoutContent({ children }: { children: ReactNode }) {
               className={desktopIconClass}
             >
               <SearchIcon />
-            </Link>
-
-            <Link
-              href="/app/connect"
-              aria-label={t("connect")}
-              title={t("connect")}
-              className={desktopIconClass}
-            >
-              <ConnectIcon />
             </Link>
 
             <Link

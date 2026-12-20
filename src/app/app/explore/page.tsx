@@ -840,9 +840,8 @@ export default function ExplorePage() {
 
       <div className="mx-auto max-w-6xl px-1.5 pb-8 pt-3 sm:px-6 sm:pt-5">
         {search.trim() && <section className="mb-4" aria-label="People search results">
-          <div className="mb-2 flex items-center justify-between px-1">
+          <div className="mb-2 flex items-center px-1">
             <h2 className="text-sm font-semibold text-gray-800">People</h2>
-            <Link href="/app/connect" className="text-xs font-semibold text-gray-500">{c.seeMore} →</Link>
           </div>
           {peopleLoading || authLoading || !blocksLoaded ? <p className="px-1 py-3 text-sm text-gray-500">{c.loadingPeople}</p> : peopleError ? <p className="px-1 py-3 text-sm text-gray-500">{peopleError}</p> : people.length ? <div className="flex gap-3 overflow-x-auto pb-2">
             {people.slice(0, 12).map((person) => {
