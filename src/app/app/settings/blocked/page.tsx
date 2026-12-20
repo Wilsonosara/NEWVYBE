@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "../../../../../utils/supabase/client";
 import ContactAvatarIcon from "../../ContactAvatarIcon";
+import ProfileAvatar from "../../ProfileAvatar";
 
 type Profile = {
   id: string;
@@ -200,18 +201,7 @@ export default function BlockedAccountsPage() {
         key={profile.id}
         className="flex items-center gap-3 border-b border-gray-100 py-4 last:border-b-0"
       >
-        <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-gray-100 text-sm font-semibold text-gray-600">
-          {profile.avatar_url ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={profile.avatar_url}
-              alt=""
-              className="h-full w-full object-cover"
-            />
-          ) : (
-            <ContactAvatarIcon className="h-6 w-6 text-gray-500" />
-          )}
-        </div>
+        <ProfileAvatar src={profile.avatar_url} name={displayName(profile)} className="h-11 w-11" iconClassName="h-6 w-6" />
 
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold text-gray-900">

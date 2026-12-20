@@ -111,6 +111,26 @@ type CommentProfile = {
   avatar_url: string | null;
 };
 
+function resolveCommentAvatarUrl(supabase: ReturnType<typeof createClient>, value: string | null) {
+  if (!value) return null;
+  const raw = value.trim();
+  if (!raw) return null;
+  if (/^https?:\/\//i.test(raw)) {
+    try {
+      const parsed = new URL(raw);
+      const storagePath = parsed.pathname.match(/\/storage\/v1\/object\/(?:public|sign)\/avatars\/(.+)$/)?.[1];
+      if (storagePath) {
+        const normalizedPath = decodeURIComponent(storagePath);
+        return supabase.storage.from("avatars").getPublicUrl(normalizedPath).data.publicUrl;
+      }
+      return raw;
+    } catch {
+      return raw;
+    }
+  }
+  return supabase.storage.from("avatars").getPublicUrl(raw.replace(/^avatars\//, "")).data.publicUrl;
+}
+
 type DatabaseLike = {
   post_id: number;
 };
@@ -402,7 +422,7 @@ export function PostProvider({
       return {
         id: comment.id,
         userId: comment.user_id,
-        avatarUrl: profile?.avatar_url ?? null,
+        avatarUrl: resolveCommentAvatarUrl(supabase, profile?.avatar_url ?? null),
         author: profile?.display_name?.trim() || profileUsername?.replace(/^@/, "") || comment.author?.trim() || "VYBE user",
         username: profileUsername ? `@${profileUsername.replace(/^@/, "")}` : comment.username?.trim() || "",
         content: parsed.content,
@@ -694,7 +714,7 @@ export function PostProvider({
           grouped[postId].push({
             id: comment.id,
             userId: comment.user_id,
-            avatarUrl: profile?.avatar_url ?? null,
+            avatarUrl: resolveCommentAvatarUrl(supabase, profile?.avatar_url ?? null),
             author:
               profile?.display_name?.trim() ||
               profileUsername?.replace(/^@/, "") ||

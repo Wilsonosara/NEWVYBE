@@ -16,6 +16,7 @@ import { createClient } from "../../../../utils/supabase/client";
 import { ensureProfileForUser } from "../../../../utils/supabase/ensure-profile";
 import { usePosts } from "../PostContext";
 import ContactAvatarIcon from "../ContactAvatarIcon";
+import ProfileAvatar from "../ProfileAvatar";
 import type { Post, PostMedia } from "../../lib/posts";
 import { getMedia } from "../../lib/mediaStorage";
 
@@ -106,24 +107,7 @@ function Avatar({
   name: string;
   className: string;
 }) {
-  if (src) {
-    return (
-      <img
-        src={src}
-        alt={`${name || "Profile"} profile picture`}
-        className={`${className} object-cover`}
-      />
-    );
-  }
-
-  return (
-    <div
-      aria-label={`${name || "Profile"} profile picture`}
-      className={`${className} flex items-center justify-center bg-gray-100 text-gray-500`}
-    >
-      <ContactAvatarIcon className="h-1/2 w-1/2" />
-    </div>
-  );
+  return <ProfileAvatar src={src} name={name} className={className} />;
 }
 
 function ProfilePostTile({ post }: { post: Post }) {

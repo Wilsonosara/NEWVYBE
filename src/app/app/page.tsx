@@ -11,6 +11,8 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import Link from "next/link";
+import CommentAvatar from "./CommentAvatar";
+import ProfileAvatar from "./ProfileAvatar";
 import { useRouter } from "next/navigation";
 import { createClient } from "../../../utils/supabase/client";
 import { usePosts, type PostComment } from "./PostContext";
@@ -1539,9 +1541,7 @@ export default function AppHome() {
       className="flex gap-2.5"
       style={{ marginLeft: `${Math.min(depth * 24, 48)}px` }}
     >
-      <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-gray-200 text-gray-500">
-        {comment.avatarUrl ? <img src={comment.avatarUrl} alt="" className="h-full w-full object-cover" /> : <ContactAvatarIcon className="h-4 w-4" />}
-      </div>
+      <CommentAvatar src={comment.avatarUrl} name={comment.author} />
       <div className="min-w-0 flex-1">
         <div className="rounded-2xl bg-gray-100 px-3 py-2">
           <div className="flex flex-wrap items-baseline gap-x-2">
@@ -2289,16 +2289,7 @@ export default function AppHome() {
                     aria-label={`${tr("profileLabel")}: ${authorName}`}
                     className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-gray-100 text-base font-bold text-black transition hover:bg-gray-200"
                   >
-                    {authorAvatar ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={authorAvatar}
-                        alt=""
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      <ContactAvatarIcon className="h-6 w-6 text-gray-500" />
-                    )}
+                    <ProfileAvatar src={authorAvatar} name={authorName} className="h-full w-full" iconClassName="h-6 w-6" />
                   </Link>
 
                   <div className="min-w-0 flex-1">
@@ -2827,7 +2818,7 @@ export default function AppHome() {
                     {!shareLoading && filteredShareProfiles.length === 0 && <p className="py-4 text-center text-sm text-gray-500">{shareProfiles.length === 0 ? tr("noProfiles") : tr("noMatches")}</p>}
                     {!shareLoading && filteredShareProfiles.map((profile) => (
                       <div key={profile.id} className="flex items-center gap-3 rounded-xl px-2 py-2 hover:bg-gray-50">
-                        {profile.avatar_url ? <img src={profile.avatar_url} alt="" className="h-10 w-10 rounded-full object-cover" /> : <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gray-100 text-gray-500"><ContactAvatarIcon className="h-5 w-5" /></div>}
+                        <ProfileAvatar src={profile.avatar_url} name={profile.display_name || profile.username || "VYBE member"} className="h-10 w-10" iconClassName="h-5 w-5" />
                         <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold">{profile.display_name || profile.username || "VYBE user"}</p>{profile.username && <p className="truncate text-xs text-gray-500">@{profile.username.replace(/^@/, "")}</p>}</div>
                         <button type="button" disabled={shareSendingTo !== null} onClick={() => void sendPostToFriend(profile)} className="shrink-0 rounded-full border border-gray-200 px-3 py-2 text-xs font-semibold transition hover:bg-gray-100 disabled:opacity-50">{shareSendingTo === profile.id ? tr("sending") : tr("send")}</button>
                       </div>

@@ -10,6 +10,7 @@ import { useLanguage } from "../LanguageProvider";
 import type { Language } from "../LanguageProvider";
 import { usePosts } from "../PostContext";
 import ContactAvatarIcon from "../ContactAvatarIcon";
+import ProfileAvatar from "../ProfileAvatar";
 import ExploreMediaTile from "./ExploreMediaTile";
 import type { Post, PostMedia } from "../../lib/posts";
 
@@ -851,7 +852,7 @@ export default function ExplorePage() {
               const isBusy = followBusyIds.includes(person.id);
               return <div key={person.id} className="flex w-32 shrink-0 flex-col items-center rounded-2xl border border-gray-100 bg-white p-3 text-center">
                 <Link href={profileHref} aria-label={c.openProfile.replace("{name}", person.name)} className="mb-2 flex h-12 w-12 items-center justify-center overflow-hidden rounded-full bg-gray-100 text-gray-500">
-                  {person.avatarUrl ? <img src={person.avatarUrl} alt="" className="h-full w-full object-cover" /> : <ContactAvatarIcon className="h-6 w-6" />}
+                  <ProfileAvatar src={person.avatarUrl} name={person.name} className="h-full w-full" iconClassName="h-6 w-6" />
                 </Link>
                 <Link href={profileHref} className="w-full truncate text-xs font-semibold text-gray-900">{person.name}</Link>
                 <span className="mt-0.5 w-full truncate text-[10px] text-gray-400">@{person.username}</span>

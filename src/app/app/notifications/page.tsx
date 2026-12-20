@@ -9,6 +9,7 @@ import { useLanguage, type Language } from "../LanguageProvider";
 import { usePosts } from "../PostContext";
 import { createClient } from "../../../../utils/supabase/client";
 import ContactAvatarIcon from "../ContactAvatarIcon";
+import ProfileAvatar from "../ProfileAvatar";
 
 type Notification = {
   id: number;
@@ -594,27 +595,7 @@ function NotificationIcon({ type }: { type: string }) {
 }
 
 function Avatar({ name, src }: { name: string; src?: string }) {
-  const [imageFailed, setImageFailed] = useState(false);
-
-  if (src && !imageFailed) {
-    return (
-      <Image
-        src={src}
-        alt={name}
-        width={52}
-        height={52}
-        unoptimized
-        className="h-12 w-12 shrink-0 rounded-full object-cover ring-1 ring-gray-200 sm:h-13 sm:w-13"
-        onError={() => setImageFailed(true)}
-      />
-    );
-  }
-
-  return (
-      <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gray-200 text-gray-500 sm:h-13 sm:w-13">
-      <ContactAvatarIcon className="h-7 w-7" />
-    </div>
-  );
+  return <ProfileAvatar src={src} name={name} className="h-12 w-12 ring-1 ring-gray-200 sm:h-13 sm:w-13" iconClassName="h-7 w-7" />;
 }
 
 export default function NotificationsPage() {

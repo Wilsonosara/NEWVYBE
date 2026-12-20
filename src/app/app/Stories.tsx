@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import Link from "next/link";
 import { createClient } from "../../../utils/supabase/client";
 import ContactAvatarIcon from "./ContactAvatarIcon";
+import ProfileAvatar from "./ProfileAvatar";
 import { usePosts } from "./PostContext";
 import CropDialog from "./CropDialog";
 
@@ -2072,18 +2073,7 @@ export default function Stories() {
                               key={viewer.viewer_id}
                               className="flex items-center gap-2"
                             >
-                              {viewer.avatar_url ? (
-                                // eslint-disable-next-line @next/next/no-img-element
-                                <img
-                                  src={viewer.avatar_url}
-                                  alt=""
-                                  className="h-8 w-8 rounded-full object-cover"
-                                />
-                              ) : (
-                                <div className="flex h-8 w-8 items-center justify-center rounded-full bg-white/20 text-white/80">
-                                  <ContactAvatarIcon className="h-5 w-5" />
-                                </div>
-                              )}
+                              <ProfileAvatar src={viewer.avatar_url} name={viewer.name} className="h-8 w-8 bg-white/20 text-white/80" iconClassName="h-5 w-5" />
 
                               <div className="min-w-0">
                                 <p className="truncate text-xs font-semibold text-white">

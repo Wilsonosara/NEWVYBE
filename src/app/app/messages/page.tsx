@@ -8,6 +8,7 @@ import { useLanguage, type Language } from "../LanguageProvider";
 import { useOnlinePresence } from "../PresenceProvider";
 import { useDirectCallContext } from "../DirectCallProvider";
 import ContactAvatarIcon from "../ContactAvatarIcon";
+import ProfileAvatar from "../ProfileAvatar";
 
 type Profile = {
   id: string;
@@ -1555,16 +1556,7 @@ export default function MessagesPage() {
                         <button type="button" onClick={(event) => { event.stopPropagation(); openStoryFromMessages(profile.id); }} aria-label={`View ${displayName(profile)}'s story`} title={`View ${displayName(profile)}'s story`} className="absolute inset-0 z-10 rounded-full" />
                       )}
                       <div className={`absolute overflow-hidden rounded-full bg-white ${hasActiveStory ? "pointer-events-none inset-[3px] border-2 border-white" : "inset-0"}`}>
-                        {profile.avatar_url ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={profile.avatar_url}
-                            alt=""
-                            className="h-full w-full rounded-full object-cover"
-                          />
-                        ) : (
-                          <span className="flex h-full w-full items-center justify-center"><ContactAvatarIcon className="h-6 w-6 text-gray-400" /></span>
-                        )}
+                        <ProfileAvatar src={profile.avatar_url} name={displayName(profile)} className="h-full w-full" iconClassName="h-6 w-6" />
                       </div>
 
                       {unread > 0 && (
@@ -1686,12 +1678,7 @@ export default function MessagesPage() {
                     <button type="button" onClick={() => openStoryFromMessages(selectedProfile.id)} aria-label={`View ${displayName(selectedProfile)}'s story`} title={`View ${displayName(selectedProfile)}'s story`} className="absolute inset-0 z-10 rounded-full" />
                   )}
                   <div className={`absolute overflow-hidden rounded-full bg-white ${activeStoryUserIds.includes(selectedProfile.id) ? "pointer-events-none inset-[2px] border-2 border-white" : "inset-0"}`}>
-                    {selectedProfile.avatar_url ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={selectedProfile.avatar_url} alt="" className="h-full w-full rounded-full object-cover" />
-                    ) : (
-                      <span className="flex h-full w-full items-center justify-center"><ContactAvatarIcon className="h-5 w-5 text-gray-400" /></span>
-                    )}
+                    <ProfileAvatar src={selectedProfile.avatar_url} name={displayName(selectedProfile)} className="h-full w-full" iconClassName="h-5 w-5" />
                   </div>
                 </div>
 
