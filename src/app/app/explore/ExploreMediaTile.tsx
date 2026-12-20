@@ -222,6 +222,7 @@ export default function ExploreMediaTile({ post, media, allPosts = [] }: { post:
   const [commentsPostId, setCommentsPostId] = useState<number | null>(null);
   const wheelNavigationGuard = useRef({ x: 0, y: 0, triggered: false, resetTimer: null as number | null });
   const tileGesture = useRef({ startX: 0, startY: 0, moved: false, suppressClick: false });
+  const recentScrollAt = useRef(0);
 
   useEffect(() => {
     let active = true;
@@ -251,41 +252,16 @@ export default function ExploreMediaTile({ post, media, allPosts = [] }: { post:
   }, [media?.mediaId, media?.thumbnailId]);
 
   useEffect(() => {
+    const markScroll = () => { recentScrollAt.current = Date.now(); };
+    window.addEventListener("scroll", markScroll, { capture: true, passive: true });
+    return () => window.removeEventListener("scroll", markScroll, true);
+  }, []);
+
+  useEffect(() => {
     const video = videoRef.current;
     if (!video || !mediaUrl) return;
-    if (isOpen) {
-      video.pause();
-      return;
-    }
-    video.muted = true;
-    if (typeof IntersectionObserver === "undefined") {
-      void video.play().catch(() => undefined);
-      return () => video.pause();
-    }
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry?.isIntersecting && entry.intersectionRatio >= 0.35 && document.visibilityState === "visible") {
-        video.muted = true;
-        void video.play().catch(() => undefined);
-      } else {
-        video.pause();
-      }
-    }, { threshold: [0, 0.35, 0.65, 1] });
-    observer.observe(video);
-    const onVisibilityChange = () => {
-      if (document.visibilityState === "hidden") video.pause();
-      else {
-        const bounds = video.getBoundingClientRect();
-        const visibleHeight = Math.max(0, Math.min(bounds.bottom, window.innerHeight) - Math.max(bounds.top, 0));
-        if (visibleHeight / Math.max(bounds.height, 1) >= 0.35) void video.play().catch(() => undefined);
-      }
-    };
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    return () => {
-      observer.disconnect();
-      document.removeEventListener("visibilitychange", onVisibilityChange);
-      video.pause();
-    };
-  }, [mediaUrl, isOpen]);
+    video.pause();
+  }, [mediaUrl]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -336,7 +312,7 @@ export default function ExploreMediaTile({ post, media, allPosts = [] }: { post:
         tileGesture.current.suppressClick = true;
       }}
       onClick={(event) => {
-        if (tileGesture.current.suppressClick) {
+        if (tileGesture.current.suppressClick || Date.now() - recentScrollAt.current < 450) {
           event.preventDefault();
           event.stopPropagation();
           tileGesture.current.suppressClick = false;
