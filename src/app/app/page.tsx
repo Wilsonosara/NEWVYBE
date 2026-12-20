@@ -1539,8 +1539,8 @@ export default function AppHome() {
       className="flex gap-2.5"
       style={{ marginLeft: `${Math.min(depth * 24, 48)}px` }}
     >
-      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gray-200 text-gray-500">
-        <ContactAvatarIcon className="h-4 w-4" />
+      <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-gray-200 text-gray-500">
+        {comment.avatarUrl ? <img src={comment.avatarUrl} alt="" className="h-full w-full object-cover" /> : <ContactAvatarIcon className="h-4 w-4" />}
       </div>
       <div className="min-w-0 flex-1">
         <div className="rounded-2xl bg-gray-100 px-3 py-2">

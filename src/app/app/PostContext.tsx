@@ -64,6 +64,7 @@ type UploadAsset = {
 export type PostComment = {
   id: number;
   userId: string | null;
+  avatarUrl?: string | null;
   author: string;
   username: string;
   content: string;
@@ -107,6 +108,7 @@ type CommentProfile = {
   id: string;
   display_name: string | null;
   username: string | null;
+  avatar_url: string | null;
 };
 
 type DatabaseLike = {
@@ -369,7 +371,7 @@ export function PostProvider({
         ? supabase.from("post_comment_likes").select("comment_id, user_id").in("comment_id", commentIds)
         : Promise.resolve({ data: [], error: null }),
       commentUserIds.length
-        ? supabase.from("profiles").select("id, display_name, username").in("id", commentUserIds)
+        ? supabase.from("profiles").select("id, display_name, username, avatar_url").in("id", commentUserIds)
         : Promise.resolve({ data: [], error: null }),
     ]);
     if (commentLikeResult.error) throw commentLikeResult.error;
@@ -400,6 +402,7 @@ export function PostProvider({
       return {
         id: comment.id,
         userId: comment.user_id,
+        avatarUrl: profile?.avatar_url ?? null,
         author: profile?.display_name?.trim() || profileUsername?.replace(/^@/, "") || comment.author?.trim() || "VYBE user",
         username: profileUsername ? `@${profileUsername.replace(/^@/, "")}` : comment.username?.trim() || "",
         content: parsed.content,
@@ -614,7 +617,7 @@ export function PostProvider({
         if (commentUserIds.length > 0) {
           const { data: profileRows, error: profilesError } = await supabase
             .from("profiles")
-            .select("id, display_name, username")
+            .select("id, display_name, username, avatar_url")
             .in("id", commentUserIds);
 
           if (profilesError) {
@@ -691,6 +694,7 @@ export function PostProvider({
           grouped[postId].push({
             id: comment.id,
             userId: comment.user_id,
+            avatarUrl: profile?.avatar_url ?? null,
             author:
               profile?.display_name?.trim() ||
               profileUsername?.replace(/^@/, "") ||
