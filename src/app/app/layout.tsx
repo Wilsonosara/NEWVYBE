@@ -474,15 +474,6 @@ function AppLayoutContent({ children }: { children: ReactNode }) {
             </Link>
 
             <Link
-              href="/app/profile"
-              aria-label={t("profile")}
-              title={t("profile")}
-              className={desktopIconClass}
-            >
-              <ProfileIcon />
-            </Link>
-
-            <Link
               href="/app/notifications"
               aria-label={t("notifications")}
               title={t("notifications")}
@@ -512,7 +503,7 @@ function AppLayoutContent({ children }: { children: ReactNode }) {
             </Link>
           </nav>
 
-                 {/* WORLDS: SPORTS, SOCIAL, CAREER */}
+                 {/* WORLDS: SPORTS, SOCIAL, GAMES */}
         <div className="flex-1 overflow-y-auto border-t border-gray-100 px-2 py-5 dark:border-gray-800">
           <div
             className="mb-3 flex justify-center"
@@ -551,7 +542,7 @@ function AppLayoutContent({ children }: { children: ReactNode }) {
               title={t("career")}
               className={worldIconClass}
             >
-              💼
+              🎮
             </Link>
           </nav>
         </div>
