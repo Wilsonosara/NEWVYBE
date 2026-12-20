@@ -6,6 +6,7 @@ type ProfileRow = {
   display_name: string;
   bio: string;
   avatar_url: string | null;
+  is_verified: boolean;
 };
 
 const DEFAULT_BIO =
@@ -17,7 +18,7 @@ export async function ensureProfileForUser(
 ): Promise<ProfileRow> {
   const { data: existingProfile, error: lookupError } = await supabase
     .from("profiles")
-    .select("id, username, display_name, bio, avatar_url")
+    .select("id, username, display_name, bio, avatar_url, is_verified")
     .eq("id", user.id)
     .maybeSingle();
 
@@ -45,7 +46,7 @@ export async function ensureProfileForUser(
           updated_at: new Date().toISOString(),
         })
         .eq("id", user.id)
-        .select("id, username, display_name, bio, avatar_url")
+        .select("id, username, display_name, bio, avatar_url, is_verified")
         .single();
 
       if (repairError) throw repairError;
@@ -77,7 +78,7 @@ export async function ensureProfileForUser(
   const { data: createdProfile, error: createError } = await supabase
     .from("profiles")
     .insert(profileValues)
-    .select("id, username, display_name, bio, avatar_url")
+    .select("id, username, display_name, bio, avatar_url, is_verified")
     .single();
 
   if (!createError && createdProfile) return createdProfile as ProfileRow;
@@ -85,7 +86,7 @@ export async function ensureProfileForUser(
   // If another request created this profile at the same time, use that row.
   const { data: racedProfile } = await supabase
     .from("profiles")
-    .select("id, username, display_name, bio, avatar_url")
+    .select("id, username, display_name, bio, avatar_url, is_verified")
     .eq("id", user.id)
     .maybeSingle();
 
@@ -96,7 +97,7 @@ export async function ensureProfileForUser(
     const { data: retryProfile, error: retryError } = await supabase
       .from("profiles")
       .insert({ ...profileValues, username: uniqueUsername })
-      .select("id, username, display_name, bio, avatar_url")
+      .select("id, username, display_name, bio, avatar_url, is_verified")
       .single();
 
     if (!retryError && retryProfile) return retryProfile as ProfileRow;

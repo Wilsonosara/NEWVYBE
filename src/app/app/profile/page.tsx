@@ -9,7 +9,6 @@ import {
   useEffect,
   useRef,
   useState,
-  type FormEvent,
 } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -33,6 +32,21 @@ type ProfileData = {
   username: string;
   bio: string;
   avatarUrl?: string | null;
+  isVerified?: boolean;
+};
+
+type VerificationAccountType = "person_creator" | "professional" | "athlete" | "organization";
+type VerificationStatus = "pending" | "approved" | "declined" | "appeal_pending";
+type VerificationRequest = {
+  id: string;
+  account_type: VerificationAccountType;
+  legal_name: string;
+  evidence_link: string | null;
+  evidence_path: string | null;
+  notes: string;
+  status: VerificationStatus;
+  appeal_message: string | null;
+  created_at: string;
 };
 
 type FollowListUser = {
@@ -113,107 +127,26 @@ function Avatar({
 }
 
 function ProfilePostTile({ post }: { post: Post }) {
-  const { likePost, unlikePost, addComment, postComments, recordVideoView } = usePosts();
+  const router = useRouter();
   const [mediaUrl, setMediaUrl] = useState("");
-  const [viewerOpen, setViewerOpen] = useState(false);
-  const [liked, setLiked] = useState(false);
-  const [likeCount, setLikeCount] = useState(post.likes);
-  const [likeBusy, setLikeBusy] = useState(false);
-  const [commentsOpen, setCommentsOpen] = useState(false);
-  const [commentText, setCommentText] = useState("");
-  const [commentBusy, setCommentBusy] = useState(false);
-  const [interactionError, setInteractionError] = useState("");
-  const [mediaIndex, setMediaIndex] = useState(0);
-  const touchStartXRef = useRef<number | null>(null);
-  const videoViewTimerRef = useRef<number | null>(null);
-  const recordedViewPostRef = useRef<number | null>(null);
   const fallbackMedia: PostMedia | undefined = post.mediaId && post.mediaType
     ? { mediaId: post.mediaId, mediaType: post.mediaType, mediaName: post.mediaName || "Post media" }
     : undefined;
   const mediaItems = post.mediaItems?.length ? post.mediaItems : fallbackMedia ? [fallbackMedia] : [];
-  const media: PostMedia | undefined = mediaItems[Math.min(mediaIndex, Math.max(0, mediaItems.length - 1))];
+  const media = mediaItems[0];
   const currentMediaId = media?.mediaId;
-  const comments = postComments[post.id] ?? [];
-
-  useEffect(() => () => {
-    if (videoViewTimerRef.current !== null) window.clearTimeout(videoViewTimerRef.current);
-  }, []);
-
-  const startVideoViewTimer = () => {
-    if (videoViewTimerRef.current !== null || recordedViewPostRef.current === post.id) return;
-    videoViewTimerRef.current = window.setTimeout(() => {
-      videoViewTimerRef.current = null;
-      recordedViewPostRef.current = post.id;
-      void recordVideoView(post.id).catch((error) => console.error("Could not record profile video view:", error));
-    }, 2000);
-  };
-
-  const cancelVideoViewTimer = () => {
-    if (videoViewTimerRef.current !== null) {
-      window.clearTimeout(videoViewTimerRef.current);
-      videoViewTimerRef.current = null;
-    }
-  };
 
   useEffect(() => {
-    let active = true;
-    const loadLikeState = async () => {
-      const supabase = createClient();
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return;
-      const { data, error } = await supabase.from("post_likes").select("post_id").eq("post_id", post.id).eq("user_id", user.id).maybeSingle();
-      if (!error && active) setLiked(Boolean(data));
-    };
-    void loadLikeState();
-    return () => { active = false; };
-  }, [post.id]);
-
-  const toggleLike = async () => {
-    if (likeBusy) return;
-    const next = !liked;
-    setLikeBusy(true);
-    setInteractionError("");
-    setLiked(next);
-    setLikeCount((count) => Math.max(0, count + (next ? 1 : -1)));
-    try {
-      if (next) await likePost(post.id);
-      else await unlikePost(post.id);
-    } catch (error) {
-      setLiked(!next);
-      setLikeCount((count) => Math.max(0, count + (next ? -1 : 1)));
-      setInteractionError(error instanceof Error ? error.message : "Could not update your like.");
-    } finally { setLikeBusy(false); }
-  };
-
-  const submitComment = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!commentText.trim() || commentBusy) return;
-    setCommentBusy(true);
-    setInteractionError("");
-    try {
-      const { data: { user } } = await createClient().auth.getUser();
-      if (!user) throw new Error("Please log in to comment.");
-      await addComment(post.id, commentText.trim());
-      setCommentText("");
-    } catch (error) {
-      setInteractionError(error instanceof Error ? error.message : "Could not post your comment.");
-    } finally { setCommentBusy(false); }
-  };
-
-  useEffect(() => {
-    if (!media || !currentMediaId) return;
+    if (!currentMediaId) return;
     const supabase = createClient();
     let objectUrl = "";
     let active = true;
     const loadMedia = async () => {
       if (currentMediaId.startsWith("post-media/")) {
-        const { data } = supabase.storage
-          .from("post-media")
-          .getPublicUrl(currentMediaId.slice("post-media/".length));
+        const { data } = supabase.storage.from("post-media").getPublicUrl(currentMediaId.slice("post-media/".length));
         if (active) setMediaUrl(data.publicUrl);
         return;
       }
-
       try {
         const file = await getMedia(currentMediaId);
         if (!active || !file) return;
@@ -228,98 +161,26 @@ function ProfilePostTile({ post }: { post: Post }) {
       active = false;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [currentMediaId, media]);
-
-  const normalizedUsername = post.username.trim().replace(/^@/, "");
-  const authorProfileUrl = post.authorId
-    ? `/app/profile?id=${encodeURIComponent(post.authorId)}`
-    : normalizedUsername ? `/app/profile?username=${encodeURIComponent(normalizedUsername)}` : "/app/profile";
+  }, [currentMediaId]);
 
   return (
-    <>
-      <button
-        type="button"
-        onClick={() => { setMediaIndex(0); setViewerOpen(true); }}
-        aria-label={`Open post by ${post.author}: ${post.content || post.mediaName || "Post"}`}
-        className="group relative aspect-square overflow-hidden rounded-2xl bg-gradient-to-br from-[#ddd8ff] via-[#f2eaff] to-[#c6b6ff]"
-      >
-        {mediaUrl && media?.mediaType === "video" ? (
-          <video src={mediaUrl} muted playsInline className="h-full w-full object-cover" />
-        ) : mediaUrl ? (
-          <img src={mediaUrl} alt="" loading="lazy" className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105" />
-        ) : (
-          <span className="absolute inset-0 flex items-center justify-center p-4 text-center text-sm font-medium leading-5 text-[#43396a]">
-            {post.world || "VYBE post"}
-          </span>
-        )}
-        {media?.mediaType === "video" && <span className="absolute bottom-2 left-2 rounded-full bg-black/60 px-2 py-1 text-[10px] font-semibold text-white">◉ {new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(post.views ?? 0)} views</span>}
-      </button>
-
-      {viewerOpen && (
-        <div
-          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/95 p-3 sm:p-6"
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Post by ${post.author}`}
-          onClick={() => setViewerOpen(false)}
-        >
-          <div className="relative flex h-full max-h-[900px] w-full max-w-3xl flex-col items-center justify-center" onClick={(event) => event.stopPropagation()}>
-            <button type="button" onClick={() => setViewerOpen(false)} aria-label="Back to profile" className="absolute left-0 top-0 z-10 flex h-11 w-11 items-center justify-center rounded-full bg-black/50 text-white">
-              <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7" /></svg>
-            </button>
-            <div className="relative flex min-h-0 w-full flex-1 items-center justify-center touch-pan-y" onTouchStart={(event) => { touchStartXRef.current = event.touches[0]?.clientX ?? null; }} onTouchEnd={(event) => {
-              const startX = touchStartXRef.current;
-              const endX = event.changedTouches[0]?.clientX;
-              touchStartXRef.current = null;
-              if (startX === null || endX === undefined || mediaItems.length < 2) return;
-              const distance = startX - endX;
-              if (Math.abs(distance) < 45) return;
-              setMediaIndex((index) => Math.min(mediaItems.length - 1, Math.max(0, index + (distance > 0 ? 1 : -1))));
-            }}>
-              {mediaUrl && media?.mediaType === "video" ? (
-                <video src={mediaUrl} controls autoPlay playsInline onPlay={startVideoViewTimer} onPause={cancelVideoViewTimer} className="max-h-full max-w-full object-contain" />
-              ) : mediaUrl ? (
-                <img src={mediaUrl} alt={media?.mediaName || "Post image"} className="max-h-full max-w-full object-contain" />
-              ) : (
-                <p className="max-w-xl whitespace-pre-wrap text-center text-xl text-white">{post.content || "Post media is unavailable."}</p>
-              )}
-            </div>
-            {mediaItems.length > 1 && <div className="flex items-center justify-center gap-1.5 py-2" role="tablist" aria-label="Post media">
-              {mediaItems.map((item, index) => <button key={`${item.mediaId}-${index}`} type="button" role="tab" aria-label={`Show media ${index + 1} of ${mediaItems.length}`} aria-selected={mediaIndex === index} onClick={() => setMediaIndex(index)} className={`h-1.5 rounded-full transition-all ${mediaIndex === index ? "w-3 bg-white" : "w-1.5 bg-white/40"}`} />)}
-            </div>}
-            <div className="mt-3 flex w-full items-center gap-3 rounded-2xl bg-white/10 p-3 text-white">
-              <Link href={authorProfileUrl} onClick={() => setViewerOpen(false)} aria-label={`View ${post.author}'s profile`} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/20 text-lg font-bold">
-                <ContactAvatarIcon className="h-6 w-6 text-gray-500" />
-              </Link>
-              <div className="min-w-0 flex-1">
-                <Link href={authorProfileUrl} onClick={() => setViewerOpen(false)} className="block truncate text-sm font-semibold hover:underline">{post.author}</Link>
-                <span className="block truncate text-xs text-white/70">{post.username}</span>
-                {post.content && <p className="mt-1 line-clamp-2 text-sm">{post.content}</p>}
-              </div>
-              <Link href={`/app?post=${post.id}`} onClick={() => setViewerOpen(false)} className="shrink-0 rounded-full bg-white px-3 py-2 text-xs font-semibold text-gray-900">Open on Home</Link>
-            </div>
-            <div className="mt-3 flex w-full items-center gap-5 text-white">
-              <button type="button" onClick={() => void toggleLike()} disabled={likeBusy} aria-pressed={liked} className={`flex items-center gap-2 rounded-full bg-black/40 px-4 py-2 text-sm font-semibold ${liked ? "text-rose-300" : "text-white"}`}>
-                <span aria-hidden="true">{liked ? "♥" : "♡"}</span> {likeCount} likes
-              </button>
-              <button type="button" onClick={() => setCommentsOpen((open) => !open)} className="rounded-full bg-black/40 px-4 py-2 text-sm font-semibold text-white">
-                ♧ {comments.length || post.comments} comments
-              </button>
-              {media?.mediaType === "video" && <span className="rounded-full bg-black/40 px-4 py-2 text-sm font-semibold text-white">◉ {new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(post.views ?? 0)} views</span>}
-            </div>
-            {commentsOpen && <section aria-label="Post comments" className="mt-2 max-h-44 w-full overflow-y-auto rounded-2xl bg-white p-3 text-gray-900">
-              <div className="space-y-2">{comments.map((comment) => <p key={comment.id} className="text-sm"><strong>{comment.author}</strong>{" "}{comment.content}</p>)}{!comments.length && <p className="text-sm text-gray-500">Be the first to comment.</p>}</div>
-              <form onSubmit={submitComment} className="mt-3 flex gap-2 border-t border-gray-100 pt-3">
-                <input value={commentText} onChange={(event) => setCommentText(event.target.value)} aria-label="Write a comment" placeholder="Write a comment…" className="min-w-0 flex-1 rounded-full border border-gray-200 px-3 py-2 text-sm outline-none focus:border-violet-400" />
-                <button type="submit" disabled={!commentText.trim() || commentBusy} className="rounded-full bg-violet-600 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">{commentBusy ? "Posting…" : "Post"}</button>
-              </form>
-              {interactionError && <p role="alert" className="mt-2 text-xs text-rose-600">{interactionError}</p>}
-            </section>}
-            {!commentsOpen && interactionError && <p role="alert" className="mt-2 text-xs text-rose-200">{interactionError}</p>}
-          </div>
-        </div>
+    <button
+      type="button"
+      onClick={() => router.push(`/app?post=${encodeURIComponent(String(post.id))}&open=1`)}
+      aria-label={`Open post by ${post.author} on Home`}
+      className="group relative aspect-square overflow-hidden rounded-2xl bg-gradient-to-br from-[#ddd8ff] via-[#f2eaff] to-[#c6b6ff]"
+    >
+      {mediaUrl && media?.mediaType === "video" ? (
+        <video src={mediaUrl} muted playsInline className="h-full w-full object-cover" />
+      ) : mediaUrl ? (
+        <img src={mediaUrl} alt="" loading="lazy" className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105" />
+      ) : (
+        <span className="absolute inset-0 flex items-center justify-center p-4 text-center text-sm font-medium leading-5 text-[#43396a]">
+          {post.world || "VYBE post"}
+        </span>
       )}
-    </>
+      {media?.mediaType === "video" && <span className="absolute bottom-2 left-2 rounded-full bg-black/60 px-2 py-1 text-[10px] font-semibold text-white">◉ {new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(post.views ?? 0)} views</span>}
+    </button>
   );
 }
 
@@ -359,6 +220,18 @@ function ProfilePageContent() {
   const [followingCount, setFollowingCount] = useState(0);
   const [followersCount, setFollowersCount] = useState(0);
   const [memberSince, setMemberSince] = useState("");
+  const [isVerified, setIsVerified] = useState(false);
+  const [verificationRequest, setVerificationRequest] = useState<VerificationRequest | null>(null);
+  const [verificationDialogOpen, setVerificationDialogOpen] = useState(false);
+  const [verificationAccountType, setVerificationAccountType] = useState<VerificationAccountType>("person_creator");
+  const [verificationLegalName, setVerificationLegalName] = useState("");
+  const [verificationEvidenceLink, setVerificationEvidenceLink] = useState("");
+  const [verificationNotes, setVerificationNotes] = useState("");
+  const [verificationEvidenceFile, setVerificationEvidenceFile] = useState<File | null>(null);
+  const [verificationAppealText, setVerificationAppealText] = useState("");
+  const [verificationBusy, setVerificationBusy] = useState(false);
+  const [verificationError, setVerificationError] = useState("");
+  const [verificationMessage, setVerificationMessage] = useState("");
   const [followListType, setFollowListType] = useState<"followers" | "following" | null>(null);
   const [followListUsers, setFollowListUsers] = useState<FollowListUser[]>([]);
   const [followListLoading, setFollowListLoading] = useState(false);
@@ -521,6 +394,102 @@ function ProfilePageContent() {
     setSelectedAvatarFile(file);
   }
 
+  function startVerificationRequest() {
+    setVerificationAccountType("person_creator");
+    setVerificationLegalName(name);
+    setVerificationEvidenceLink("");
+    setVerificationNotes("");
+    setVerificationEvidenceFile(null);
+    setVerificationError("");
+    setVerificationMessage("");
+    setVerificationDialogOpen(true);
+  }
+
+  async function submitVerificationRequest(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (verificationBusy) return;
+    setVerificationBusy(true);
+    setVerificationError("");
+    setVerificationMessage("");
+    let uploadedEvidencePath: string | null = null;
+
+    try {
+      const supabase = createClient();
+      const { data: { user }, error: userError } = await supabase.auth.getUser();
+      if (userError || !user) throw new Error("Please sign in again to request verification.");
+
+      const legalName = verificationLegalName.trim();
+      const evidenceLink = verificationEvidenceLink.trim();
+      if (!legalName) throw new Error("Enter the name associated with this account.");
+      if (!evidenceLink && !verificationEvidenceFile) throw new Error("Add a public evidence link or upload a supporting document.");
+      if (evidenceLink) {
+        let parsedLink: URL;
+        try { parsedLink = new URL(evidenceLink); } catch { throw new Error("Enter a valid evidence link starting with https://."); }
+        if (parsedLink.protocol !== "https:" && parsedLink.protocol !== "http:") throw new Error("Use an http or https evidence link.");
+      }
+
+      if (verificationEvidenceFile) {
+        const extensions: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "application/pdf": "pdf" };
+        if (!extensions[verificationEvidenceFile.type]) throw new Error("Upload a JPG, PNG, WEBP, or PDF document.");
+        if (verificationEvidenceFile.size > 10 * 1024 * 1024) throw new Error("Supporting documents must be 10 MB or smaller.");
+        uploadedEvidencePath = `${user.id}/${crypto.randomUUID()}.${extensions[verificationEvidenceFile.type]}`;
+        const { error: uploadError } = await supabase.storage
+          .from("verification-evidence")
+          .upload(uploadedEvidencePath, verificationEvidenceFile, { contentType: verificationEvidenceFile.type, cacheControl: "0", upsert: false });
+        if (uploadError) throw new Error(`Could not upload your evidence: ${uploadError.message}`);
+      }
+
+      const { data, error } = await supabase
+        .from("verification_requests")
+        .insert({
+          user_id: user.id,
+          account_type: verificationAccountType,
+          legal_name: legalName,
+          evidence_link: evidenceLink || null,
+          evidence_path: uploadedEvidencePath,
+          notes: verificationNotes.trim(),
+          status: "pending",
+        })
+        .select("id, account_type, legal_name, evidence_link, evidence_path, notes, status, appeal_message, created_at")
+        .single();
+      if (error) throw error;
+
+      setVerificationRequest(data as VerificationRequest);
+      setVerificationDialogOpen(false);
+      setVerificationMessage("Your verification request has been submitted for review.");
+    } catch (error) {
+      if (uploadedEvidencePath) {
+        await createClient().storage.from("verification-evidence").remove([uploadedEvidencePath]).catch(() => undefined);
+      }
+      console.error("Unable to submit verification request:", error);
+      setVerificationError(error instanceof Error ? error.message : "Unable to submit your request. Please try again.");
+    } finally {
+      setVerificationBusy(false);
+    }
+  }
+
+  async function appealVerificationRequest() {
+    if (!verificationRequest || verificationBusy) return;
+    setVerificationBusy(true);
+    setVerificationError("");
+    setVerificationMessage("");
+    try {
+      const { error } = await createClient().rpc("appeal_verification_request", {
+        p_request_id: verificationRequest.id,
+        p_message: verificationAppealText.trim(),
+      });
+      if (error) throw error;
+      setVerificationRequest({ ...verificationRequest, status: "appeal_pending", appeal_message: verificationAppealText.trim() });
+      setVerificationMessage("Your appeal has been submitted for review.");
+      setVerificationAppealText("");
+    } catch (error) {
+      console.error("Unable to submit verification appeal:", error);
+      setVerificationError(error instanceof Error ? error.message : "Unable to submit your appeal. Please try again.");
+    } finally {
+      setVerificationBusy(false);
+    }
+  }
+
   async function uploadAvatar(
     supabase: ReturnType<typeof createClient>,
     userId: string,
@@ -592,7 +561,7 @@ function ProfilePageContent() {
 
         const { data: loadedProfile, error: profileLoadError } = await supabase
           .from("profiles")
-          .select("id, username, display_name, bio, avatar_url")
+          .select("id, username, display_name, bio, avatar_url, is_verified")
           .eq("id", user.id)
           .maybeSingle();
 
@@ -625,6 +594,7 @@ function ProfilePageContent() {
 
           const nextBio = profile.bio || DEFAULT_BIO;
           const nextAvatarUrl: string | null = profile.avatar_url || null;
+          setIsVerified(Boolean(profile.is_verified));
 
           setName(nextName);
           setUsername(nextUsername);
@@ -666,6 +636,7 @@ function ProfilePageContent() {
           setUsername(nextUsername);
           setBio(nextBio);
           setAvatarUrl(nextAvatarUrl);
+          setIsVerified(false);
 
           setDraftName(nextName);
           setDraftUsername(nextUsername);
@@ -698,6 +669,30 @@ function ProfilePageContent() {
     (!requestedUsername && !requestedProfileId) ||
     (!!currentUserId && currentUserId === requestedProfileId) ||
     (!!username && normalizeUsername(username) === requestedUsername);
+
+  useEffect(() => {
+    if (!currentUserId || !isOwnProfile) return;
+    let cancelled = false;
+
+    async function loadVerificationRequest() {
+      try {
+        const { data, error } = await createClient()
+          .from("verification_requests")
+          .select("id, account_type, legal_name, evidence_link, evidence_path, notes, status, appeal_message, created_at")
+          .eq("user_id", currentUserId)
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (error) throw error;
+        if (!cancelled) setVerificationRequest(data as VerificationRequest | null);
+      } catch (error) {
+        if (!cancelled) console.error("Unable to load verification status:", error);
+      }
+    }
+
+    void loadVerificationRequest();
+    return () => { cancelled = true; };
+  }, [currentUserId, isOwnProfile]);
 
   useEffect(() => {
     if (!currentUserId || !isOwnProfile) return;
@@ -768,12 +763,12 @@ function ProfilePageContent() {
         const profileResult = requestedProfileId
           ? await supabase
               .from("profiles")
-              .select("id, username, display_name, bio, avatar_url")
+              .select("id, username, display_name, bio, avatar_url, is_verified")
               .eq("id", requestedProfileId)
               .maybeSingle()
           : await supabase
               .from("profiles")
-              .select("id, username, display_name, bio, avatar_url")
+              .select("id, username, display_name, bio, avatar_url, is_verified")
               .ilike(
                 "username",
                 escapeUsernamePattern(requestedUsername || "")
@@ -789,7 +784,7 @@ function ProfilePageContent() {
           );
           const result = await supabase
             .from("profiles")
-            .select("id, username, display_name, bio, avatar_url")
+            .select("id, username, display_name, bio, avatar_url, is_verified")
             .ilike("username", `@${escapedUsername}`)
             .maybeSingle();
 
@@ -813,6 +808,7 @@ function ProfilePageContent() {
           username: formatUsername(profile.username || ""),
           bio: profile.bio || DEFAULT_BIO,
           avatarUrl: profile.avatar_url || null,
+          isVerified: Boolean(profile.is_verified),
         });
       } catch (error) {
         if (!cancelled) {
@@ -837,6 +833,7 @@ function ProfilePageContent() {
       ? publicProfile
       : null;
   const displayedName = displayedProfile?.name || name;
+  const displayedIsVerified = displayedProfile ? Boolean(displayedProfile.isVerified) : isOwnProfile && isVerified;
   const displayedUsername = displayedProfile?.username || username;
   const displayedBio = displayedProfile?.bio || bio;
   const displayedAvatarUrl = displayedProfile
@@ -1542,7 +1539,7 @@ function ProfilePageContent() {
           ) : null}
         </div>
 
-        <h1 className="truncate text-2xl font-extrabold tracking-tight text-black sm:text-3xl">{displayedName}</h1>
+        <h1 className="flex items-center gap-2 truncate text-2xl font-extrabold tracking-tight text-black sm:text-3xl">{displayedName}{displayedIsVerified && <span title="VYBE verified account" aria-label="Verified account" className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#7d22ef] text-white"><svg viewBox="0 0 20 20" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true"><path d="m4.5 10 3.5 3.5 7-7" strokeLinecap="round" strokeLinejoin="round" /></svg></span>}</h1>
         <p className="mt-1 truncate text-base font-medium text-[#69758c] sm:text-lg">{displayedUsername}</p>
 
         {displayedBio && <p className="mt-1.5 max-w-2xl whitespace-pre-wrap text-sm leading-5 text-gray-900">{displayedBio}</p>}
@@ -1711,11 +1708,68 @@ function ProfilePageContent() {
                 <div className="border-t border-[#e5e7ef] pt-5">
                   <h3 className="mb-3 flex items-center gap-3 text-base font-bold text-[#111a2e]"><svg viewBox="0 0 24 24" className="h-7 w-7" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M12 3 20 6v5c0 5-3.3 8.2-8 10-4.7-1.8-8-5-8-10V6l8-3Z" strokeLinejoin="round"/><path d="m8.5 12 2.2 2.2 4.8-5" strokeLinecap="round" strokeLinejoin="round"/></svg>Account Info</h3>
                   <div className="flex items-center gap-3 rounded-2xl bg-[#f4f5f8] px-4 py-3 text-sm text-[#69758c]"><svg viewBox="0 0 24 24" className="h-6 w-6 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><rect x="4" y="6" width="16" height="15" rx="2"/><path d="M8 3v6m8-6v6M4 11h16" strokeLinecap="round"/></svg><span>Member since</span><span className="ml-auto font-medium text-[#111a2e]">{memberSince || "—"}</span></div>
+                  <div className="mt-4 rounded-2xl border border-[#e5e7ef] p-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div><p className="text-sm font-bold text-[#111a2e]">Verification</p><p className="mt-1 text-xs leading-5 text-[#69758c]">Confirm that this account represents you or your organization.</p></div>
+                      {verificationRequest && <span className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold ${verificationRequest.status === "approved" ? "bg-green-50 text-green-700" : verificationRequest.status === "declined" ? "bg-red-50 text-red-700" : "bg-amber-50 text-amber-800"}`}>{verificationRequest.status === "approved" ? "Verified" : verificationRequest.status === "declined" ? "Declined" : verificationRequest.status === "appeal_pending" ? "Appeal pending" : "In review"}</span>}
+                    </div>
+                    {verificationRequest?.status === "declined" ? (
+                      <div className="mt-3 space-y-2">
+                        <p className="text-xs text-gray-600">You can appeal the decision with more context.</p>
+                        <textarea value={verificationAppealText} onChange={(event) => setVerificationAppealText(event.target.value.slice(0, 1000))} rows={3} maxLength={1000} className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-purple-400" placeholder="Explain why you think the decision should be reviewed…" />
+                        <button type="button" onClick={() => void appealVerificationRequest()} disabled={verificationBusy || verificationAppealText.trim().length < 10} className="rounded-xl bg-[#111a2e] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{verificationBusy ? "Submitting…" : "Submit appeal"}</button>
+                      </div>
+                    ) : !verificationRequest && (
+                      <button type="button" onClick={startVerificationRequest} className="mt-3 rounded-xl bg-[#111a2e] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#202c48]">Request verification</button>
+                    )}
+                    {verificationRequest?.status === "pending" && <p className="mt-3 text-xs text-[#69758c]">Your request is waiting for review.</p>}
+                    {verificationRequest?.status === "appeal_pending" && <p className="mt-3 text-xs text-[#69758c]">Your appeal is waiting for review.</p>}
+                    {verificationRequest?.status === "approved" && <p className="mt-3 text-xs text-[#69758c]">The verified badge is visible on your profile.</p>}
+                    {verificationMessage && <p role="status" className="mt-3 text-xs font-medium text-green-700">{verificationMessage}</p>}
+                    {verificationError && !verificationDialogOpen && <p role="alert" className="mt-3 text-xs text-red-600">{verificationError}</p>}
+                  </div>
                 </div>
               </div>
 
               <div className="shrink-0 border-t border-gray-100 bg-white p-4 sm:px-6">
                 <button type="submit" disabled={savingProfile} className="w-full rounded-2xl bg-[#111a2e] px-4 py-3.5 text-sm font-bold text-white transition hover:bg-[#202c48] disabled:cursor-not-allowed disabled:opacity-60">{savingProfile ? "Saving..." : "Save changes"}</button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+
+      {verificationDialogOpen && (
+        <div className="fixed inset-0 z-[180] flex items-center justify-center bg-black/60 p-4" onClick={() => { if (!verificationBusy) setVerificationDialogOpen(false); }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="verification-title" className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-3xl bg-white p-5 shadow-2xl sm:p-7" onClick={(event) => event.stopPropagation()}>
+            <div className="mb-5 flex items-start justify-between gap-4">
+              <div><h2 id="verification-title" className="text-xl font-bold text-[#111a2e]">Request verification</h2><p className="mt-1 text-sm text-[#69758c]">Show that this account belongs to you or your organization.</p></div>
+              <button type="button" onClick={() => setVerificationDialogOpen(false)} disabled={verificationBusy} aria-label="Close verification request" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xl text-gray-500 hover:bg-gray-100 disabled:opacity-50">×</button>
+            </div>
+            <form onSubmit={submitVerificationRequest} className="space-y-4">
+              {verificationError && <p role="alert" className="rounded-xl border border-red-100 bg-red-50 px-3 py-2 text-sm text-red-700">{verificationError}</p>}
+              <label className="block text-sm font-semibold text-gray-800">Account type
+                <select value={verificationAccountType} onChange={(event) => setVerificationAccountType(event.target.value as VerificationAccountType)} className="mt-1.5 w-full rounded-xl border border-gray-200 bg-white px-3 py-3 text-sm font-normal outline-none focus:border-purple-400">
+                  <option value="person_creator">Person or creator</option><option value="professional">Professional</option><option value="athlete">Athlete</option><option value="organization">Organization</option>
+                </select>
+              </label>
+              <label className="block text-sm font-semibold text-gray-800">Full name or legal organization name
+                <input value={verificationLegalName} onChange={(event) => setVerificationLegalName(event.target.value)} required maxLength={120} className="mt-1.5 w-full rounded-xl border border-gray-200 px-3 py-3 text-sm font-normal outline-none focus:border-purple-400" placeholder="Name shown on official records" />
+              </label>
+              <label className="block text-sm font-semibold text-gray-800">Public evidence link <span className="font-normal text-gray-500">(optional if you upload a document)</span>
+                <input type="url" value={verificationEvidenceLink} onChange={(event) => setVerificationEvidenceLink(event.target.value)} maxLength={1000} className="mt-1.5 w-full rounded-xl border border-gray-200 px-3 py-3 text-sm font-normal outline-none focus:border-purple-400" placeholder={verificationAccountType === "athlete" ? "Official team or league roster URL" : verificationAccountType === "professional" ? "Work profile or company URL" : verificationAccountType === "organization" ? "Official organization website" : "Public profile, portfolio, or press URL"} />
+              </label>
+              <label className="block text-sm font-semibold text-gray-800">Supporting document <span className="font-normal text-gray-500">(optional if you add a link)</span>
+                <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf" onChange={(event) => setVerificationEvidenceFile(event.target.files?.[0] || null)} className="mt-1.5 block w-full rounded-xl border border-gray-200 p-2.5 text-sm font-normal file:mr-3 file:rounded-lg file:border-0 file:bg-[#f1f2f7] file:px-3 file:py-2 file:text-xs file:font-semibold" />
+                {verificationEvidenceFile && <span className="mt-1 block truncate text-xs font-normal text-gray-500">Selected: {verificationEvidenceFile.name}</span>}
+              </label>
+              <label className="block text-sm font-semibold text-gray-800">Anything else reviewers should know <span className="font-normal text-gray-500">(optional)</span>
+                <textarea value={verificationNotes} onChange={(event) => setVerificationNotes(event.target.value.slice(0, 1000))} maxLength={1000} rows={3} className="mt-1.5 w-full rounded-xl border border-gray-200 px-3 py-3 text-sm font-normal outline-none focus:border-purple-400" placeholder="Add context to help us verify this account." />
+              </label>
+              <p className="rounded-xl bg-[#f4f5f8] px-3 py-2.5 text-xs leading-5 text-[#69758c]">Evidence uploads are stored privately and reviewed by VYBE. A badge confirms account identity or affiliation; it is not an endorsement.</p>
+              <div className="flex justify-end gap-2 pt-1">
+                <button type="button" onClick={() => setVerificationDialogOpen(false)} disabled={verificationBusy} className="rounded-xl border border-gray-200 px-4 py-2.5 text-sm font-semibold text-gray-700 disabled:opacity-50">Cancel</button>
+                <button type="submit" disabled={verificationBusy} className="rounded-xl bg-[#111a2e] px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{verificationBusy ? "Submitting…" : "Submit request"}</button>
               </div>
             </form>
           </section>

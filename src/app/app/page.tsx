@@ -636,6 +636,7 @@ export default function AppHome() {
     postComments: allPostComments,
     recordVideoView,
     addComment,
+    ensurePostLoaded,
     uploadFilesWithProgress,
     completeUploadProgress,
     failUploadProgress,
@@ -724,6 +725,7 @@ export default function AppHome() {
   const [moreOptions, setMoreOptions] = useState<number | null>(null);
   const [highlightedPost, setHighlightedPost] = useState<number | null>(null);
   const handledPostScrollRef = useRef<string | null>(null);
+  const handledPostOpenRef = useRef<string | null>(null);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [followedAuthors, setFollowedAuthors] = useState<string[]>([]);
   const [pendingFollowAuthors, setPendingFollowAuthors] = useState<string[]>([]);
@@ -1088,6 +1090,7 @@ export default function AppHome() {
     const postParam = params.get("post");
 
     if (!postParam) return;
+    if (params.get("open") === "1") return;
     if (handledPostScrollRef.current === postParam) return;
 
     const postId = Number(postParam);
@@ -1177,7 +1180,7 @@ export default function AppHome() {
     }
   };
 
-  const openPostViewer = (postId: number) => {
+  const openPostViewer = useCallback((postId: number) => {
     if (viewerTransitionTimerRef.current !== null) {
       window.clearTimeout(viewerTransitionTimerRef.current);
       viewerTransitionTimerRef.current = null;
@@ -1186,7 +1189,39 @@ export default function AppHome() {
     setViewerDirection(null);
     setViewerTransitioning(false);
     setViewerPostId(postId);
-  };
+  }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const postParam = params.get("post");
+    if (!postParam || params.get("open") !== "1" || handledPostOpenRef.current === postParam) return;
+    const postId = Number(postParam);
+    if (!Number.isSafeInteger(postId) || postId <= 0) return;
+    handledPostOpenRef.current = postParam;
+    let cancelled = false;
+    let openTimer: number | null = null;
+
+    void ensurePostLoaded(postId).then(() => {
+      if (cancelled) return;
+      openTimer = window.setTimeout(() => {
+        if (cancelled) return;
+        document.getElementById(`post-${postId}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+        openPostViewer(postId);
+        const nextParams = new URLSearchParams(window.location.search);
+        nextParams.delete("open");
+        const query = nextParams.toString();
+        window.history.replaceState(window.history.state, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
+      }, 250);
+    }).catch((error) => {
+      console.error("Could not open the selected profile post in Home:", error);
+      handledPostOpenRef.current = null;
+    });
+
+    return () => {
+      cancelled = true;
+      if (openTimer !== null) window.clearTimeout(openTimer);
+    };
+  }, [ensurePostLoaded, openPostViewer]);
 
   const closePostViewer = useCallback(() => {
     if (viewerTransitionTimerRef.current !== null) {

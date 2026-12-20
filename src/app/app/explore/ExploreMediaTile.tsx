@@ -221,6 +221,7 @@ export default function ExploreMediaTile({ post, media, allPosts = [] }: { post:
   const [viewerPostId, setViewerPostId] = useState<number | null>(null);
   const [commentsPostId, setCommentsPostId] = useState<number | null>(null);
   const wheelNavigationGuard = useRef({ x: 0, y: 0, triggered: false, resetTimer: null as number | null });
+  const tileGesture = useRef({ startX: 0, startY: 0, moved: false, suppressClick: false });
 
   useEffect(() => {
     let active = true;
@@ -315,7 +316,35 @@ export default function ExploreMediaTile({ post, media, allPosts = [] }: { post:
     <>
     <button
       type="button"
-      onClick={() => { setViewerPostId(post.id); setIsOpen(true); }}
+      onTouchStart={(event) => {
+        const touch = event.touches[0];
+        if (!touch) return;
+        tileGesture.current = { startX: touch.clientX, startY: touch.clientY, moved: false, suppressClick: false };
+      }}
+      onTouchMove={(event) => {
+        const touch = event.touches[0];
+        if (!touch) return;
+        if (Math.abs(touch.clientX - tileGesture.current.startX) > 12 || Math.abs(touch.clientY - tileGesture.current.startY) > 12) {
+          tileGesture.current.moved = true;
+        }
+      }}
+      onTouchEnd={() => {
+        if (tileGesture.current.moved) tileGesture.current.suppressClick = true;
+      }}
+      onTouchCancel={() => {
+        tileGesture.current.moved = true;
+        tileGesture.current.suppressClick = true;
+      }}
+      onClick={(event) => {
+        if (tileGesture.current.suppressClick) {
+          event.preventDefault();
+          event.stopPropagation();
+          tileGesture.current.suppressClick = false;
+          return;
+        }
+        setViewerPostId(post.id);
+        setIsOpen(true);
+      }}
       aria-label={`View post by ${post.author}`}
       className="group relative block aspect-square w-full overflow-hidden rounded-2xl bg-gray-100 text-left"
     >

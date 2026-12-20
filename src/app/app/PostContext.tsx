@@ -33,6 +33,7 @@ type PostContextType = {
   likePost: (postId: number) => Promise<void>;
   unlikePost: (postId: number) => Promise<void>;
   recordVideoView: (postId: number) => Promise<number>;
+  ensurePostLoaded: (postId: number) => Promise<void>;
   addComment: (
     postId: number,
     comment: string,
@@ -291,6 +292,7 @@ function mapDatabasePost(row: DatabasePost): Post {
     comments: Number(row.comments ?? 0),
     views: Number(row.video_views ?? 0),
     time: formatPostTime(row.created_at),
+    createdAt: row.created_at,
     ...(row.club_slug ? { clubSlug: row.club_slug } : {}),
     ...(firstMedia
       ? {
@@ -339,6 +341,86 @@ export function PostProvider({
   const postsRef = useRef<Post[]>([]);
   const voiceObjectUrlsRef = useRef<string[]>([]);
   const uploadStatusTimeoutRef = useRef<number | null>(null);
+
+  const ensurePostLoaded = useCallback(async (postId: number) => {
+    if (postsRef.current.some((post) => post.id === postId)) return;
+    const supabase = createClient();
+    const { data: row, error: postError } = await supabase
+      .from("posts")
+      .select("id, user_id, author, username, content, world, likes, comments, video_views, media_path, media_type, media_name, media_items, club_slug, created_at")
+      .eq("id", postId)
+      .maybeSingle();
+    if (postError) throw postError;
+    if (!row) throw new Error("This post could not be found.");
+
+    const { data: commentRows, error: commentError } = await supabase
+      .from("post_comments")
+      .select("id, post_id, user_id, content, author, username, created_at, parent_comment_id")
+      .eq("post_id", postId)
+      .order("created_at", { ascending: true });
+    if (commentError) throw commentError;
+
+    const comments = (commentRows ?? []) as DatabaseComment[];
+    const commentIds = comments.map((comment) => comment.id);
+    const commentUserIds = [...new Set(comments.map((comment) => comment.user_id).filter((id): id is string => Boolean(id)))];
+    const [{ data: currentUserResult }, commentLikeResult, commentProfileResult] = await Promise.all([
+      supabase.auth.getUser(),
+      commentIds.length
+        ? supabase.from("post_comment_likes").select("comment_id, user_id").in("comment_id", commentIds)
+        : Promise.resolve({ data: [], error: null }),
+      commentUserIds.length
+        ? supabase.from("profiles").select("id, display_name, username").in("id", commentUserIds)
+        : Promise.resolve({ data: [], error: null }),
+    ]);
+    if (commentLikeResult.error) throw commentLikeResult.error;
+
+    const commentLikes = new Map<number, { count: number; likedByMe: boolean }>();
+    for (const like of (commentLikeResult.data ?? []) as DatabaseCommentLike[]) {
+      const current = commentLikes.get(like.comment_id) ?? { count: 0, likedByMe: false };
+      current.count += 1;
+      if (like.user_id === currentUserResult.user?.id) current.likedByMe = true;
+      commentLikes.set(like.comment_id, current);
+    }
+    const commentProfiles = new Map((commentProfileResult.data ?? []).map((profile) => [profile.id, profile]));
+    const mappedComments: PostComment[] = await Promise.all(comments.map(async (comment) => {
+      const parsed = parseVoiceComment(comment.content);
+      let audioUrl: string | undefined;
+      if (parsed.storagePath) {
+        const { data: audioFile } = await supabase.storage.from("post-media").download(parsed.storagePath);
+        if (audioFile) {
+          audioUrl = URL.createObjectURL(audioFile);
+          voiceObjectUrlsRef.current.push(audioUrl);
+        } else {
+          audioUrl = supabase.storage.from("post-media").getPublicUrl(parsed.storagePath).data.publicUrl;
+        }
+      }
+      const profile = comment.user_id ? commentProfiles.get(comment.user_id) : undefined;
+      const profileUsername = profile?.username?.trim();
+      const likes = commentLikes.get(comment.id);
+      return {
+        id: comment.id,
+        userId: comment.user_id,
+        author: profile?.display_name?.trim() || profileUsername?.replace(/^@/, "") || comment.author?.trim() || "VYBE user",
+        username: profileUsername ? `@${profileUsername.replace(/^@/, "")}` : comment.username?.trim() || "",
+        content: parsed.content,
+        audioUrl,
+        parentCommentId: comment.parent_comment_id,
+        createdAt: formatPostTime(comment.created_at),
+        likes: likes?.count ?? 0,
+        likedByMe: likes?.likedByMe ?? false,
+      };
+    }));
+
+    const post = { ...mapDatabasePost(row as DatabasePost), comments: mappedComments.length };
+    setPosts((current) => {
+      const merged = current.some((item) => item.id === postId)
+        ? current
+        : [...current, post].sort((left, right) => new Date(right.createdAt || 0).getTime() - new Date(left.createdAt || 0).getTime());
+      postsRef.current = merged;
+      return merged;
+    });
+    setPostComments((current) => ({ ...current, [postId]: mappedComments }));
+  }, []);
 
   const completeUploadProgress = useCallback(() => {
     setUploadStatus((current) => current ? { ...current, percent: 100, currentFile: "", phase: "complete" } : null);
@@ -1391,6 +1473,7 @@ export function PostProvider({
         likePost,
         unlikePost,
         recordVideoView,
+        ensurePostLoaded,
         addComment,
         toggleCommentLike,
         deleteComment,

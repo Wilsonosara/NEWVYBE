@@ -17,6 +17,7 @@ export type Post = {
   comments: number;
   views?: number;
   time: string;
+  createdAt?: string;
 
   // Backward compatibility with existing single-media posts.
   mediaId?: string;
