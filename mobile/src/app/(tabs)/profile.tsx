@@ -8,6 +8,7 @@ import { useAuth } from '@/lib/auth';
 type Profile = { id: string; username: string | null; display_name: string | null; bio: string | null; avatar_url: string | null };
 type Story = { id: string; media_path: string | null; media_type: string | null };
 type Highlight = { id: number; title: string; cover: string | null; items: { id: string; url: string; isVideo: boolean }[] };
+type FeaturedMoment = { id: string; memory_date: string; caption: string; moment_media: { id: string; storage_path: string; media_type: string }[] };
 
 export default function MyProfileScreen() {
   const { session } = useAuth();
@@ -20,6 +21,8 @@ export default function MyProfileScreen() {
   const [followingCount, setFollowingCount] = useState(0);
   const [highlights, setHighlights] = useState<Highlight[]>([]);
   const [selectedHighlight, setSelectedHighlight] = useState<Highlight | null>(null);
+  const [featuredMoments, setFeaturedMoments] = useState<FeaturedMoment[]>([]);
+  const [featuredMomentUrls, setFeaturedMomentUrls] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (!userId) {
@@ -31,17 +34,25 @@ export default function MyProfileScreen() {
     async function loadProfile() {
       setBusy(true);
       setError('');
-      const [profileResult, postsResult, followersResult, followingResult, storiesResult, highlightsResult] = await Promise.all([
+      const [profileResult, postsResult, followersResult, followingResult, storiesResult, highlightsResult, momentsResult] = await Promise.all([
         supabase.from('profiles').select('id, username, display_name, bio, avatar_url').eq('id', userId).maybeSingle(),
         supabase.from('posts').select('id', { count: 'exact', head: true }).eq('user_id', userId),
         supabase.from('follows').select('*', { count: 'exact', head: true }).eq('following_id', userId),
         supabase.from('follows').select('*', { count: 'exact', head: true }).eq('follower_id', userId),
         supabase.from('stories').select('id, media_path, media_type').eq('user_id', userId).gt('expires_at', new Date().toISOString()).order('created_at', { ascending: true }),
         supabase.from('story_highlights').select('id, title, cover').eq('user_id', userId).order('created_at', { ascending: false }),
+        supabase.from('moments').select('id,memory_date,caption,moment_media(id,storage_path,media_type)').eq('user_id', userId).eq('visibility', 'public').eq('profile_featured', true).order('memory_date', { ascending: false }).limit(12),
       ]);
       if (!active) return;
       if (profileResult.error) setError(profileResult.error.message);
       setProfile(profileResult.data as Profile | null);
+      const publicMoments = (momentsResult.data ?? []) as unknown as FeaturedMoment[];
+      setFeaturedMoments(publicMoments);
+      const signedMoments = await Promise.all(publicMoments.flatMap((moment) => moment.moment_media).map(async (media) => {
+        const { data } = await supabase.storage.from('vybe-moments').createSignedUrl(media.storage_path, 3600);
+        return [media.id, data?.signedUrl ?? ''] as const;
+      }));
+      if (active) setFeaturedMomentUrls(Object.fromEntries(signedMoments));
       setPostCount(postsResult.count ?? 0);
       setFollowersCount(followersResult.count ?? 0);
       setFollowingCount(followingResult.count ?? 0);
@@ -144,6 +155,18 @@ export default function MyProfileScreen() {
               </Pressable>)}
             </ScrollView> : <Text style={styles.emptyHighlights}>No highlights yet.</Text>}
           </View>
+          <View style={styles.featuredMomentsSection}>
+            <Text style={styles.sectionTitle}>Featured moments</Text>
+            {featuredMoments.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.highlightList}>
+              {featuredMoments.map((moment) => {
+                const media = moment.moment_media.find((item) => item.media_type === 'image');
+                const url = media ? featuredMomentUrls[media.id] : null;
+                return <View key={moment.id} style={styles.featuredMoment}>
+                  {url ? <Image alt="Featured public moment" source={{ uri: url }} style={styles.featuredMomentImage} /> : <View style={styles.featuredMomentEmpty}><Text numberOfLines={3} style={styles.featuredMomentCaption}>{moment.caption || new Date(`${moment.memory_date}T12:00:00`).toLocaleDateString()}</Text></View>}
+                </View>;
+              })}
+            </ScrollView> : <Text style={styles.emptyHighlights}>Only public moments you choose to feature appear here.</Text>}
+          </View>
           {error ? <Text style={styles.error}>{error}</Text> : null}
         </>}
       </ScrollView>
@@ -183,6 +206,11 @@ const styles = StyleSheet.create({
   statLabel: { color: '#69758c', fontSize: 11, marginTop: 2 },
   statDivider: { width: 1, height: 31, backgroundColor: '#d9ddea' },
   highlightsSection: { marginTop: 17 },
+  featuredMomentsSection: { marginTop: 17 },
+  featuredMoment: { width: 116, height: 116, borderRadius: 14, overflow: 'hidden', backgroundColor: '#f2eef5' },
+  featuredMomentImage: { width: '100%', height: '100%' },
+  featuredMomentEmpty: { flex: 1, padding: 10, justifyContent: 'center' },
+  featuredMomentCaption: { color: '#594d65', fontSize: 11, lineHeight: 15 },
   sectionTitle: { color: '#171717', fontSize: 14, fontWeight: '800', marginBottom: 9 },
   highlightList: { gap: 10, paddingBottom: 4 },
   highlightItem: { width: 66, alignItems: 'center' },

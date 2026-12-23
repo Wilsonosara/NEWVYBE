@@ -77,6 +77,8 @@ type ProfileHighlight = {
   }[];
 };
 
+type FeaturedMoment = { id: string; memory_date: string; caption: string; moment_media: { id: string; storage_path: string; media_type: "image" | "video" | "audio" }[] };
+
 function normalizeUsername(value: string) {
   return value.trim().replace(/^@/, "").toLowerCase();
 }
@@ -245,6 +247,8 @@ function ProfilePageContent() {
   const [openedProfileHighlight, setOpenedProfileHighlight] =
     useState<ProfileHighlight | null>(null);
   const [profileHighlightIndex, setProfileHighlightIndex] = useState(0);
+  const [profileMoments, setProfileMoments] = useState<FeaturedMoment[]>([]);
+  const [profileMomentUrls, setProfileMomentUrls] = useState<Record<string, string>>({});
 
   async function openFollowList(type: "followers" | "following") {
     setFollowListType(type);
@@ -858,8 +862,31 @@ function ProfilePageContent() {
   const savedPosts = posts.filter((post) => savedPostIds.includes(post.id));
   const likedPosts = posts.filter((post) => likedPostIds.includes(post.id));
   const profileTabs = isOwnProfile
-    ? ["Posts", "Stories", "Saved", "Liked"]
-    : ["Posts", "Stories"];
+    ? ["Posts", "Stories", "Moments", "Saved", "Liked"]
+    : ["Posts", "Stories", "Moments"];
+
+  useEffect(() => {
+    let cancelled = false;
+    const targetId = displayedProfile?.id || currentUserId;
+    if (!targetId) return;
+    async function loadProfileMoments() {
+      const supabase = createClient();
+      const { data } = await supabase.from("moments")
+        .select("id,memory_date,caption,moment_media(id,storage_path,media_type)")
+        .eq("user_id", targetId).eq("visibility", "public").eq("profile_featured", true)
+        .order("memory_date", { ascending: false }).limit(12);
+      const rows = (data ?? []) as unknown as FeaturedMoment[];
+      if (cancelled) return;
+      setProfileMoments(rows);
+      const signed = await Promise.all(rows.flatMap((row) => row.moment_media).map(async (media) => {
+        const { data: result } = await supabase.storage.from("vybe-moments").createSignedUrl(media.storage_path, 3600);
+        return [media.id, result?.signedUrl ?? ""] as const;
+      }));
+      if (!cancelled) setProfileMomentUrls(Object.fromEntries(signed));
+    }
+    void loadProfileMoments();
+    return () => { cancelled = true; };
+  }, [currentUserId, displayedProfile?.id]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1562,7 +1589,7 @@ function ProfilePageContent() {
       </section>
 
       <section className="-mx-3 mt-2 border-y border-gray-100 bg-white sm:-mx-5">
-        <div role="tablist" aria-label="Profile sections" className={`grid ${isOwnProfile ? "grid-cols-4" : "grid-cols-2"} border-b border-gray-100`}>
+        <div role="tablist" aria-label="Profile sections" className={`grid ${isOwnProfile ? "grid-cols-5" : "grid-cols-3"} border-b border-gray-100`}>
           {profileTabs.map((item) => (
             <button
               key={item}
@@ -1607,6 +1634,24 @@ function ProfilePageContent() {
               <h3 className="text-base font-semibold text-gray-900">No stories yet</h3>
               <p className="mt-1 text-sm text-gray-500">{loadingHighlights ? "Loading stories..." : "Saved story highlights will appear here."}</p>
             </div>
+          )
+        )}
+
+        {tab === "Moments" && (
+          profileMoments.length ? (
+            <div className="grid grid-cols-2 gap-2 p-3 sm:grid-cols-3">
+              {profileMoments.map((moment) => {
+                const image = moment.moment_media.find((media) => media.media_type === "image");
+                const video = moment.moment_media.find((media) => media.media_type === "video");
+                const media = image || video;
+                return <article key={moment.id} className="overflow-hidden rounded-xl bg-[#f6f3f8]">
+                  {media && profileMomentUrls[media.id] ? (media.media_type === "video" ? <video src={profileMomentUrls[media.id]} controls preload="metadata" className="aspect-square w-full object-cover" /> : <img src={profileMomentUrls[media.id]} alt="Featured public moment" loading="lazy" className="aspect-square w-full object-cover" />) : <div className="flex aspect-square items-center justify-center p-4 text-center text-sm text-[#5d5267]">{moment.caption || "A VYBE moment"}</div>}
+                  <p className="line-clamp-2 px-3 py-2 text-xs text-gray-700">{moment.caption || new Date(`${moment.memory_date}T12:00:00`).toLocaleDateString()}</p>
+                </article>;
+              })}
+            </div>
+          ) : (
+            <div className="px-5 py-12 text-center"><h3 className="text-base font-semibold text-gray-900">No featured moments</h3><p className="mt-1 text-sm text-gray-500">Only moments you mark public and choose to feature can appear here.</p>{isOwnProfile && <Link href="/app/moments" className="mt-4 inline-flex rounded-full bg-[#f3efff] px-5 py-2.5 text-sm font-semibold text-[#7415dd]">Open VYBE MOMENTS</Link>}</div>
           )
         )}
 

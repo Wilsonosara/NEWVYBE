@@ -537,12 +537,12 @@ function AppLayoutContent({ children }: { children: ReactNode }) {
             </Link>
 
             <Link
-              href="/app/career"
-              aria-label={t("career")}
-              title={t("career")}
+              href="/app/moments"
+              aria-label="VYBE MOMENTS"
+              title="VYBE MOMENTS"
               className={worldIconClass}
             >
-              🎮
+              ✦
             </Link>
           </nav>
         </div>

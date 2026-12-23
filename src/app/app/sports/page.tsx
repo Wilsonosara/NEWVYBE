@@ -337,18 +337,8 @@ const matchFilters: MatchFilter[] = [
   "Finished",
 ];
 
-const trending = [
-  { tag: "#PremierLeague", keywords: ["premierleague", "premier league", "epl"] },
-  { tag: "#Arsenal", keywords: ["arsenal"] },
-  { tag: "#Chelsea", keywords: ["chelsea"] },
-  { tag: "#Liverpool", keywords: ["liverpool"] },
-  { tag: "#UCL", keywords: ["#ucl", "ucl", "champions league"] },
-  { tag: "#ElClasico", keywords: ["elclasico", "el clasico", "real madrid", "barcelona"] },
-];
-
-function postMatchesFootballTrend(content: string, keywords: string[]) {
-  const normalized = content.toLowerCase();
-  return keywords.some((keyword) => normalized.includes(keyword.toLowerCase()));
+function extractFootballTags(content: string) {
+  return [...new Set(content.match(/#[\p{L}\p{N}_]{2,30}/gu) ?? [])];
 }
 
 type FootballSection = "fixtures" | "standings" | "banters";
@@ -749,21 +739,28 @@ export default function SportsPage() {
     return () => window.clearTimeout(timer);
   }, [posts]);
 
+  const trending = useMemo(() => {
+    const topics = new Map<string, { tag: string; postCount: number; score: number }>();
+    const recentPosts = [...sportsPosts].sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? "")).slice(0, 200);
+    for (const post of recentPosts) {
+      for (const tag of extractFootballTags(post.content || "")) {
+        const key = tag.toLocaleLowerCase();
+        const topic = topics.get(key) ?? { tag, postCount: 0, score: 0 };
+        topic.postCount += 1;
+        topic.score += 1 + Math.log1p(Math.max(0, post.likes)) * 0.25 + Math.log1p(Math.max(0, post.comments)) * 0.4;
+        topics.set(key, topic);
+      }
+    }
+    return [...topics.values()].sort((a, b) => b.score - a.score || b.postCount - a.postCount).slice(0, 8);
+  }, [sportsPosts]);
+
   const filteredPosts = sportsPosts.filter((post) => {
     const matchesClub =
       selectedClub === "All Clubs" ||
       post.content.toLowerCase().includes(selectedClub.toLowerCase());
-    const selectedTrend = trending.find((trend) => trend.tag === selectedTrendingTag);
-    const matchesTrend = !selectedTrend || postMatchesFootballTrend(post.content || "", selectedTrend.keywords);
+    const matchesTrend = !selectedTrendingTag || extractFootballTags(post.content || "").some((tag) => tag.toLocaleLowerCase() === selectedTrendingTag.toLocaleLowerCase());
     return matchesClub && matchesTrend;
   });
-
-  const trendingCounts = trending.reduce<Record<string, number>>((counts, trend) => {
-    counts[trend.tag] = sportsPosts.filter((post) =>
-      postMatchesFootballTrend(post.content || "", trend.keywords)
-    ).length;
-    return counts;
-  }, {});
 
   function handlePost() {
     if (!postText.trim()) return;
@@ -1863,6 +1860,7 @@ export default function SportsPage() {
               <h3 className="mt-1 text-xl font-black">Around football</h3>
 
               <div className="mt-5 space-y-2">
+                {trending.length === 0 && <p className="rounded-xl bg-gray-50 p-3 text-sm text-gray-500">Football hashtags will trend here as fans use them in recent posts.</p>}
                 {trending.map((trend, index) => (
                   <div key={trend.tag} className={`rounded-xl p-3 transition ${selectedTrendingTag === trend.tag ? "bg-green-50 ring-1 ring-green-200" : "bg-gray-50"}`}>
                     <button
@@ -1876,7 +1874,7 @@ export default function SportsPage() {
                       className="flex w-full items-center justify-between gap-3 text-left"
                     >
                       <span className="text-sm font-bold text-green-800">{trend.tag}</span>
-                      <span className="text-xs text-gray-500">{trendingCounts[trend.tag] ?? 0} {trendingCounts[trend.tag] === 1 ? "post" : "posts"}</span>
+                      <span className="text-xs text-gray-500">{trend.postCount} {trend.postCount === 1 ? "post" : "posts"}</span>
                     </button>
                     <div className="mt-2 flex items-center justify-between gap-2">
                       <span className="text-[11px] text-gray-400">Topic {index + 1}</span>
